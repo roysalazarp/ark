@@ -116,9 +116,17 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
     "$LD" -m elf_x86_64 -T "$SRC/kernel.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
         "${KERNEL_OBJECTS[@]}" "${APP_OBJECTS[@]}" -o "$OUT/kernel.elf"
 else
+    # The app is linked into the kernel: there is no file system to load
+    # libark.so from, as the Linux platform does. Same sources as build.sh.
+    # (a while-read loop, not mapfile: macOS ships bash 3.2, which lacks it)
+    APP_SOURCES=()
+    while IFS= read -r source; do
+        APP_SOURCES+=("$source")
+    done < <(find src -path src/platform -prune -o -type f -name '*.c' -print | sort)
+
     echo "Building kernel (C)..."
     "$CC" "${KERNEL_CFLAGS[@]}" -Wall -Wextra -Wpedantic -g "${KERNEL_LDFLAGS[@]}" \
-        "$SRC/kernel.c" -o "$OUT/kernel.elf"
+        "$SRC/kernel.c" "${APP_SOURCES[@]}" -o "$OUT/kernel.elf"
     # Assembly for reading, like build.sh: same code flags, minus debug info
     # (which would bury the code), plus comments naming the variables.
     # Warnings were already shown above.

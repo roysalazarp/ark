@@ -151,6 +151,54 @@ static void memory_map_print(const MemoryMap *map)
     }
 }
 
+/* --- Clock -------------------------------------------------------------------
+ * The app needs "now" in milliseconds. We use the TSC, a counter inside the
+ * CPU that goes up very fast. Reading it is cheap, but its speed differs per
+ * machine, so at boot we measure it against the PIT, an old timer chip whose
+ * speed is fixed: 1193182 ticks per second. */
+
+#define PIT_FREQUENCY 1193182
+#define PIT_CHANNEL2  0x42  /* Data port of channel 2. */
+#define PIT_COMMAND   0x43
+#define PIT_GATE      0x61  /* Bit 0: start channel 2. Bit 1: speaker. Bit 5: done. */
+#define CALIBRATE_MS  10
+
+static unsigned long tsc_per_ms;
+
+static unsigned long tsc_read(void)
+{
+    unsigned int low, high;
+
+    /* rdtsc gives the 64-bit counter in two halves: edx (high), eax (low). */
+    __asm__ volatile("rdtsc" : "=a"(low), "=d"(high));
+    return ((unsigned long)high << 32) | low;
+}
+
+/* Count how many TSC ticks pass while the PIT counts CALIBRATE_MS. */
+static void clock_init(void)
+{
+    unsigned short count = PIT_FREQUENCY * CALIBRATE_MS / 1000;
+    unsigned long start;
+
+    /* Start channel 2, speaker off. */
+    port_write(PIT_GATE, (port_read(PIT_GATE) & ~0x02) | 0x01);
+    /* Channel 2, low byte then high byte, mode 0: count down once. */
+    port_write(PIT_COMMAND, 0xB0);
+    port_write(PIT_CHANNEL2, count & 0xFF);
+    port_write(PIT_CHANNEL2, count >> 8);
+
+    start = tsc_read();
+    while ((port_read(PIT_GATE) & 0x20) == 0) {
+        /* Wait until the PIT reaches 0. */
+    }
+    tsc_per_ms = (tsc_read() - start) / CALIBRATE_MS;
+}
+
+static unsigned long clock_now_ms(void)
+{
+    return tsc_read() / tsc_per_ms;
+}
+
 /* --- App memory --------------------------------------------------------------
  * Give the app its two blocks, permanent and transient, from free RAM above
  * 1 MiB. Below 1 MiB is small and full of BIOS leftovers, the kernel and
@@ -202,6 +250,20 @@ static int app_memory_setup(const MemoryMap *map)
     return 0;
 }
 
+/* --- The app -----------------------------------------------------------------
+ * Linked into the kernel by build_os.sh. This is the same function the Linux
+ * platform finds in libark.so. */
+
+ARK_APP_UPDATE(ark_app_update);
+
+/* How the app writes messages: one line on the serial port, like the Linux
+ * platform writes one line to the terminal. */
+static void kernel_log(const char *message, size_t length)
+{
+    serial_write(message, length);
+    serial_write("\r\n", 2);
+}
+
 static void app_memory_print(void)
 {
     serial_write("permanent: ", 11);
@@ -225,10 +287,17 @@ static void halt_forever(void)
     }
 }
 
+/* What the app may ask for in one tick. Static: too big for the small stack. */
+#define MAX_SENDS_PER_TICK 1024
+static ArkSend sends[MAX_SENDS_PER_TICK];
+static ArkConnect connects[ARK_MAX_UPSTREAMS];
+
 /* The section name makes kernel.ld put this first, at 0x10000. */
 __attribute__((section(".text.start"))) void kernel_start(void)
 {
     static const char message[] = "hello from ark os\r\n";
+    ArkInput input;
+    ArkOutput output;
     char *p;
 
     /* The disk image only holds code and data, not the zeroed globals.
@@ -247,5 +316,34 @@ __attribute__((section(".text.start"))) void kernel_start(void)
     }
     app_memory_print();
 
-    halt_forever();
+    clock_init();
+    serial_write("tsc per ms: ", 12);
+    serial_write_hex(tsc_per_ms);
+    serial_write("\r\n", 2);
+
+    /* No endpoints: there is no network yet, so config stays empty
+     * (it was zeroed with the other globals) and the app turns its
+     * database routes off. */
+    app_memory.platform.log = kernel_log;
+
+    /* The main loop, like the Linux platform's. With no network driver
+     * nothing happens yet, so every tick has no events. */
+    for (;;) {
+        input.now_ms = clock_now_ms();
+        input.events = NULL;
+        input.event_count = 0;
+
+        output.sends = sends;
+        output.send_count = 0;
+        output.send_capacity = MAX_SENDS_PER_TICK;
+        output.connects = connects;
+        output.connect_count = 0;
+        output.connect_capacity = ARK_MAX_UPSTREAMS;
+
+        ark_app_update(&app_memory, &input, &output);
+
+        /* Nothing to carry out yet: sends and connects need a network driver. */
+
+        __asm__ volatile("pause"); /* Tell the CPU we're spinning. */
+    }
 }
