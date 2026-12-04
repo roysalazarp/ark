@@ -48,6 +48,11 @@ BOOT_PD_ADDRESS equ 0x3000      ; The level 2 table: 512 entries of 2 MiB.
 PAGE_SIZE       equ 4096
 PAGE_PRESENT    equ 1 << 0
 PAGE_WRITABLE   equ 1 << 1
+PAGE_NO_EXECUTE equ 1 << 63     ; Only works once EFER.NXE is on.
+PD_ENTRIES      equ 512
+
+EFER     equ 0xC0000080         ; A model-specific register (rdmsr/wrmsr).
+EFER_NXE equ 1 << 11            ; Turns on PAGE_NO_EXECUTE.
 
 STACK_SIZE         equ 64 * 1024
 MAX_SENDS_PER_TICK equ 1024     ; Same as the Linux platform.
@@ -178,12 +183,35 @@ section .text
 ; It also makes the .text and .rodata pages read-only, so overwriting code
 ; or a constant faults too (a page fault whose error code has bit 1 set:
 ; "it was a write").
-; This is the only change to boot.asm's tables: the rest of the first 1 GiB
-; stays in 2 MiB pages.
+;
+; And it marks every page except .text as "no execute" (NX). Then if a bug
+; lets someone put machine code in memory, say in a request buffer, and
+; jump to it, the CPU refuses to run it: a page fault whose error code has
+; bit 4 set ("it was an instruction fetch").
+;
+; The rest of the first 1 GiB stays in boot.asm's 2 MiB pages.
 paging_init:
+    ; NX needs CPU support: cpuid 0x80000001 says so in edx bit 20. Every
+    ; 64-bit CPU in use today has it. cpuid also writes rbx, which callers
+    ; expect us to keep.
+    push rbx
+    mov eax, 0x80000001
+    cpuid
+    pop rbx
+    test edx, 1 << 20
+    jz .no_nx
+
+    ; Turn NX on first: until then, PAGE_NO_EXECUTE in an entry is a
+    ; reserved bit, and using that entry would fault.
+    mov ecx, EFER
+    rdmsr                       ; edx:eax = EFER
+    or eax, EFER_NXE
+    wrmsr
+
     ; Fill the table: entry i maps page i (address i * 4096) to itself.
+    ; Everything starts writable and not executable; .text is changed below.
     mov rdi, low_page_table
-    mov rax, PAGE_PRESENT | PAGE_WRITABLE ; Entry 0: address 0 + flags.
+    mov rax, PAGE_PRESENT | PAGE_WRITABLE | PAGE_NO_EXECUTE ; Entry 0.
     mov rcx, 512
 .next_entry:
     mov [rdi], rax
@@ -198,16 +226,27 @@ paging_init:
     shr rax, 12                 ; Address -> page number (4096 = 2^12).
     mov qword [low_page_table + rax * 8], 0
 
-    ; Make the code and the constants read-only. kernel.ld starts and ends
-    ; both sections on page boundaries, so these pages hold nothing else.
+    ; Make the code and the constants read-only, and let only the code run.
+    ; kernel.ld starts and ends both sections on page boundaries, so these
+    ; pages hold nothing else.
     mov rdi, kernel_text_start
     mov rsi, kernel_text_end
-    mov rdx, PAGE_WRITABLE
+    mov rdx, PAGE_WRITABLE | PAGE_NO_EXECUTE
     call clear_page_bits
     mov rdi, kernel_rodata_start
     mov rsi, kernel_rodata_end
     mov rdx, PAGE_WRITABLE
     call clear_page_bits
+
+    ; No code runs above 2 MiB (the app's memory and the rest), so mark
+    ; boot.asm's other 2 MiB pages not executable too.
+    mov rax, PAGE_NO_EXECUTE
+    mov rcx, 1
+.next_pd_entry:
+    or [BOOT_PD_ADDRESS + rcx * 8], rax
+    inc rcx
+    cmp rcx, PD_ENTRIES
+    jb .next_pd_entry
 
     ; Point the first 2 MiB entry at our table instead.
     mov rax, low_page_table
@@ -225,6 +264,12 @@ paging_init:
     or rax, 1 << 16
     mov cr0, rax
     ret
+
+.no_nx:
+    mov rdi, no_nx_message
+    mov rsi, no_nx_message_length
+    call platform_log
+    jmp halt_forever
 
 ; clear_page_bits(rdi = start, rsi = end, rdx = bits): clear these bits in
 ; the low_page_table entry of every page from start up to (not including)
@@ -292,6 +337,9 @@ section .rodata
 
 hello_message: db "ark os: hello"
 hello_message_length equ $ - hello_message
+
+no_nx_message: db "ark os: this CPU can't mark memory as not executable (NX)"
+no_nx_message_length equ $ - no_nx_message
 
 no_memory_message: db "ark os: not enough free memory for the app"
 no_memory_message_length equ $ - no_memory_message
