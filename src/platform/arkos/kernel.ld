@@ -15,7 +15,14 @@ SECTIONS
         *(.text .text.*)
     }
 
+    /* .rodata gets whole 4 KiB pages to itself, so kernel.asm can mark them
+     * read-only: page table permissions apply to whole pages. */
+    . = ALIGN(4096);
+    kernel_rodata_start = .;
     .rodata : { *(.rodata .rodata.*) }
+    . = ALIGN(4096);
+    kernel_rodata_end = .;
+
     .data   : { *(.data .data.*) }
 
     .bss : {

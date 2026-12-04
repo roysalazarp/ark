@@ -60,6 +60,8 @@ extern platform_log
 global stack_guard              ; For exceptions.asm, to spot a stack overflow.
 extern kernel_bss_start         ; Set by kernel.ld.
 extern kernel_bss_end
+extern kernel_rodata_start      ; Also set by kernel.ld, both on page boundaries.
+extern kernel_rodata_end
 
 ; kernel.ld puts .text.start first, at 0x10000, where the boot sector jumps.
 section .text.start progbits alloc exec nowrite align=16
@@ -171,6 +173,8 @@ section .text
 ; instead of silently overwriting memory:
 ;   - Page 0, so using a NULL pointer faults.
 ;   - The guard page right below the stack, so a stack overflow faults.
+; It also makes the .rodata pages read-only, so writing to a constant faults
+; too (a page fault whose error code has bit 1 set: "it was a write").
 ; This is the only change to boot.asm's tables: the rest of the first 1 GiB
 ; stays in 2 MiB pages.
 paging_init:
@@ -191,6 +195,21 @@ paging_init:
     shr rax, 12                 ; Address -> page number (4096 = 2^12).
     mov qword [low_page_table + rax * 8], 0
 
+    ; Make the .rodata pages read-only: clear PAGE_WRITABLE in their entries.
+    ; kernel.ld starts and ends .rodata on page boundaries, so these pages
+    ; hold nothing else.
+    mov rax, kernel_rodata_start
+    shr rax, 12                 ; rax = first page number.
+    mov rcx, kernel_rodata_end
+    shr rcx, 12                 ; rcx = one past the last page number.
+.next_rodata_page:
+    cmp rax, rcx
+    jae .rodata_done
+    and qword [low_page_table + rax * 8], ~PAGE_WRITABLE
+    inc rax
+    jmp .next_rodata_page
+.rodata_done:
+
     ; Point the first 2 MiB entry at our table instead.
     mov rax, low_page_table
     or rax, PAGE_PRESENT | PAGE_WRITABLE
@@ -200,6 +219,12 @@ paging_init:
     ; so it reads our new entries.
     mov rax, cr3
     mov cr3, rax
+
+    ; CR0.WP (write protect): without it the kernel ignores PAGE_WRITABLE
+    ; and may write anywhere; only user programs would be stopped.
+    mov rax, cr0
+    or rax, 1 << 16
+    mov cr0, rax
     ret
 
 ; --- App memory ---------------------------------------------------------------
