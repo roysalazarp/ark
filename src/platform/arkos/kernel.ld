@@ -10,14 +10,17 @@ SECTIONS
 {
     . = 0x10000;
 
+    /* .text and .rodata each get whole 4 KiB pages to themselves, so
+     * kernel.asm can mark them read-only: page table permissions apply to
+     * whole pages. */
+    kernel_text_start = .;
     .text : {
         *(.text.start)
         *(.text .text.*)
     }
-
-    /* .rodata gets whole 4 KiB pages to itself, so kernel.asm can mark them
-     * read-only: page table permissions apply to whole pages. */
     . = ALIGN(4096);
+    kernel_text_end = .;
+
     kernel_rodata_start = .;
     .rodata : { *(.rodata .rodata.*) }
     . = ALIGN(4096);

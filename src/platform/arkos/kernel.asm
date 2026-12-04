@@ -60,7 +60,9 @@ extern platform_log
 global stack_guard              ; For exceptions.asm, to spot a stack overflow.
 extern kernel_bss_start         ; Set by kernel.ld.
 extern kernel_bss_end
-extern kernel_rodata_start      ; Also set by kernel.ld, both on page boundaries.
+extern kernel_text_start        ; Also set by kernel.ld, all on page boundaries.
+extern kernel_text_end
+extern kernel_rodata_start
 extern kernel_rodata_end
 
 ; kernel.ld puts .text.start first, at 0x10000, where the boot sector jumps.
@@ -173,8 +175,9 @@ section .text
 ; instead of silently overwriting memory:
 ;   - Page 0, so using a NULL pointer faults.
 ;   - The guard page right below the stack, so a stack overflow faults.
-; It also makes the .rodata pages read-only, so writing to a constant faults
-; too (a page fault whose error code has bit 1 set: "it was a write").
+; It also makes the .text and .rodata pages read-only, so overwriting code
+; or a constant faults too (a page fault whose error code has bit 1 set:
+; "it was a write").
 ; This is the only change to boot.asm's tables: the rest of the first 1 GiB
 ; stays in 2 MiB pages.
 paging_init:
@@ -195,20 +198,16 @@ paging_init:
     shr rax, 12                 ; Address -> page number (4096 = 2^12).
     mov qword [low_page_table + rax * 8], 0
 
-    ; Make the .rodata pages read-only: clear PAGE_WRITABLE in their entries.
-    ; kernel.ld starts and ends .rodata on page boundaries, so these pages
-    ; hold nothing else.
-    mov rax, kernel_rodata_start
-    shr rax, 12                 ; rax = first page number.
-    mov rcx, kernel_rodata_end
-    shr rcx, 12                 ; rcx = one past the last page number.
-.next_rodata_page:
-    cmp rax, rcx
-    jae .rodata_done
-    and qword [low_page_table + rax * 8], ~PAGE_WRITABLE
-    inc rax
-    jmp .next_rodata_page
-.rodata_done:
+    ; Make the code and the constants read-only. kernel.ld starts and ends
+    ; both sections on page boundaries, so these pages hold nothing else.
+    mov rdi, kernel_text_start
+    mov rsi, kernel_text_end
+    mov rdx, PAGE_WRITABLE
+    call clear_page_bits
+    mov rdi, kernel_rodata_start
+    mov rsi, kernel_rodata_end
+    mov rdx, PAGE_WRITABLE
+    call clear_page_bits
 
     ; Point the first 2 MiB entry at our table instead.
     mov rax, low_page_table
@@ -225,6 +224,22 @@ paging_init:
     mov rax, cr0
     or rax, 1 << 16
     mov cr0, rax
+    ret
+
+; clear_page_bits(rdi = start, rsi = end, rdx = bits): clear these bits in
+; the low_page_table entry of every page from start up to (not including)
+; end. Both must be on page boundaries and below 2 MiB.
+clear_page_bits:
+    shr rdi, 12                 ; Address -> page number (4096 = 2^12).
+    shr rsi, 12                 ; One past the last page number.
+    not rdx                     ; A mask that keeps every other bit.
+.next_page:
+    cmp rdi, rsi
+    jae .done
+    and [low_page_table + rdi * 8], rdx
+    inc rdi
+    jmp .next_page
+.done:
     ret
 
 ; --- App memory ---------------------------------------------------------------
