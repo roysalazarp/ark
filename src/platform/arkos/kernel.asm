@@ -6,7 +6,8 @@
 ;
 ; For now it:
 ;   1. Clears the BSS (zeroed globals) and moves to its own stack.
-;   2. Sets up the serial port, so the app can log.
+;   2. Sets up the serial port, so the app can log, and picks a random
+;      stack canary for the app's C code.
 ;   3. Sets up handlers for CPU exceptions (exceptions.asm), and a guard
 ;      page below the stack, so crashes print what went wrong.
 ;   4. Turns on SSE, which compiled C code may use.
@@ -97,12 +98,15 @@ kernel_start:
     ; multiple of 16, so rsp is aligned for calls into C.
     mov rsp, stack_top
 
-; --- 2. Serial port -----------------------------------------------------------
+; --- 2. Serial port and stack canary -------------------------------------------
 
     call serial_init
     mov rdi, hello_message
     mov rsi, hello_message_length
     call platform_log
+
+    ; Before any C code runs: its functions check this value as they return.
+    call stack_canary_init
 
 ; --- 3. Exceptions and the stack guard ----------------------------------------
 
@@ -246,7 +250,8 @@ paging_init:
     ; Make the CPU's own tables read-only too. With one bug that writes to
     ; memory, someone could otherwise rewrite them and undo every protection
     ; here, or send the next exception to code of their own:
-    ;   - The GDT, IDT and TSS, filled in by exceptions_init.
+    ;   - The GDT, IDT and TSS, filled in by exceptions_init, and the stack
+    ;     canary (all in the .ro_after_init section).
     ;   - The page tables: boot.asm's three, and low_page_table.
     ; Nothing writes to them after this function. The new entries only take
     ; effect at the cr3 write below, so until then we can still change the PD.
@@ -312,6 +317,67 @@ clear_page_bits:
 .done:
     ret
 
+; --- Stack canary ---------------------------------------------------------------
+
+; The app is built with -fstack-protector-strong (see build_os.sh). A C
+; function with an array on the stack then starts by copying
+; __stack_chk_guard next to its return address (the "canary"), and checks
+; the copy before it returns. A buffer that overflows toward the return
+; address overwrites the canary first, so the check fails and the function
+; calls __stack_chk_fail instead of returning to an address someone chose.
+;
+; This only works if the value can't be guessed, so it is random at each boot.
+
+; stack_canary_init(): set __stack_chk_guard to a random value.
+stack_canary_init:
+    ; rdrand gives random numbers from the CPU. cpuid 1 says if it has it,
+    ; in ecx bit 30. cpuid also writes rbx, which callers expect us to keep.
+    push rbx
+    mov eax, 1
+    cpuid
+    pop rbx
+    test ecx, 1 << 30
+    jz .no_rdrand
+
+    ; rdrand sets the carry flag when it worked. It can fail for a moment
+    ; when asked too often: Intel suggests trying 10 times.
+    mov ecx, 10
+.retry:
+    rdrand rax
+    jc .store
+    dec ecx
+    jnz .retry
+
+.no_rdrand:
+    ; No good random source: fall back to the CPU's cycle counter (rdtsc,
+    ; edx:eax). It changes from boot to boot, but someone who knows the
+    ; machine could guess it, so say so.
+    rdtsc
+    shl rdx, 32
+    or rax, rdx
+    push rax
+    mov rdi, weak_canary_message
+    mov rsi, weak_canary_message_length
+    call platform_log
+    pop rax
+
+.store:
+    ; Make the lowest byte 0, as Linux does. Bugs that copy C strings stop
+    ; at a 0 byte, so they can't copy the canary out, or write it back.
+    xor al, al
+    mov [__stack_chk_guard], rax
+    ret
+
+; __stack_chk_fail(): called by the app's C code when a canary changed: a
+; buffer on the stack overflowed. Returning would jump to an address that
+; may have been overwritten, so stop instead.
+global __stack_chk_fail
+__stack_chk_fail:
+    mov rdi, stack_smashed_message
+    mov rsi, stack_smashed_message_length
+    call platform_log
+    jmp halt_forever
+
 ; --- App memory ---------------------------------------------------------------
 
 ; find_app_memory() -> rax: the start of APP_MEMORY_SIZE bytes of free RAM,
@@ -363,6 +429,12 @@ section .rodata
 hello_message: db "ark os: hello"
 hello_message_length equ $ - hello_message
 
+weak_canary_message: db "ark os: no rdrand, so the stack canary comes from the clock and could be guessed"
+weak_canary_message_length equ $ - weak_canary_message
+
+stack_smashed_message: db "ark os: stack buffer overflow detected (stack canary changed)"
+stack_smashed_message_length equ $ - stack_smashed_message
+
 no_nx_message: db "ark os: this CPU can't mark memory as not executable (NX)"
 no_nx_message_length equ $ - no_nx_message
 
@@ -371,6 +443,14 @@ no_memory_message_length equ $ - no_memory_message
 
 app_returned_message: db "ark os: the app's update returned"
 app_returned_message_length equ $ - app_returned_message
+
+; Written once at boot, then made read-only by paging_init, like the tables
+; in exceptions.asm. Then a bug can't overwrite the canary with a value it
+; knows.
+section .ro_after_init progbits alloc noexec write align=8
+
+global __stack_chk_guard
+__stack_chk_guard: dq 0         ; Set by stack_canary_init.
 
 section .bss nobits alloc noexec write align=4096
 

@@ -84,10 +84,19 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
     # a .so file. Same freestanding rules as build.sh, plus what a kernel needs:
     #   -fno-pic             fixed addresses, set by kernel.ld
     #   -mno-red-zone        interrupts will write below the stack pointer
-    #   -fno-stack-protector the checks call a libc function we don't have
+    #   -fstack-protector-strong
+    #                        stack canaries: functions with arrays on the stack
+    #                        check, before returning, that a random value next
+    #                        to the return address is unchanged. If a buffer
+    #                        overflowed, they call __stack_chk_fail instead.
+    #   -mstack-protector-guard=global
+    #                        read that value from __stack_chk_guard (both are
+    #                        in kernel.asm), not from thread-local storage,
+    #                        which Ark OS doesn't have
     APP_FLAGS=(-std=c89 -Wall -Wextra -Wpedantic -g -O0 -Iinclude
                -ffreestanding -nostdinc -isystem "$($CC -print-file-name=include)"
-               -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables
+               -fno-pic -fno-asynchronous-unwind-tables
+               -fstack-protector-strong -mstack-protector-guard=global
                -mno-red-zone)
     # (a while-read loop, not mapfile: macOS ships bash 3.2, which lacks it)
     APP_SOURCES=()

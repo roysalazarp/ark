@@ -26,7 +26,8 @@ SECTIONS
     . = ALIGN(4096);
     kernel_rodata_end = .;
 
-    /* Written once at boot, then made read-only too (the GDT, IDT and TSS). */
+    /* Written once at boot, then made read-only too: the GDT, IDT and TSS,
+     * and the stack canary. */
     kernel_ro_after_init_start = .;
     .ro_after_init : { *(.ro_after_init) }
     . = ALIGN(4096);
