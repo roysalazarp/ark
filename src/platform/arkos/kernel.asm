@@ -44,6 +44,8 @@ LOW_MEMORY_END        equ 1 * MIB    ; Below: BIOS leftovers and the kernel.
 MAPPED_MEMORY_END     equ 1024 * MIB ; boot.asm's page tables stop here.
 
 ; Paging. Must match boot.asm.
+BOOT_TABLES_START equ 0x1000    ; boot.asm's three page tables: PML4, PDPT, PD.
+BOOT_TABLES_END   equ 0x4000
 BOOT_PD_ADDRESS equ 0x3000      ; The level 2 table: 512 entries of 2 MiB.
 PAGE_SIZE       equ 4096
 PAGE_PRESENT    equ 1 << 0
@@ -69,6 +71,8 @@ extern kernel_text_start        ; Also set by kernel.ld, all on page boundaries.
 extern kernel_text_end
 extern kernel_rodata_start
 extern kernel_rodata_end
+extern kernel_ro_after_init_start
+extern kernel_ro_after_init_end
 
 ; kernel.ld puts .text.start first, at 0x10000, where the boot sector jumps.
 section .text.start progbits alloc exec nowrite align=16
@@ -182,7 +186,8 @@ section .text
 ;   - The guard page right below the stack, so a stack overflow faults.
 ; It also makes the .text and .rodata pages read-only, so overwriting code
 ; or a constant faults too (a page fault whose error code has bit 1 set:
-; "it was a write").
+; "it was a write"). Same for the CPU's own tables: the page tables, GDT,
+; IDT and TSS.
 ;
 ; And it marks every page except .text as "no execute" (NX). Then if a bug
 ; lets someone put machine code in memory, say in a request buffer, and
@@ -235,6 +240,26 @@ paging_init:
     call clear_page_bits
     mov rdi, kernel_rodata_start
     mov rsi, kernel_rodata_end
+    mov rdx, PAGE_WRITABLE
+    call clear_page_bits
+
+    ; Make the CPU's own tables read-only too. With one bug that writes to
+    ; memory, someone could otherwise rewrite them and undo every protection
+    ; here, or send the next exception to code of their own:
+    ;   - The GDT, IDT and TSS, filled in by exceptions_init.
+    ;   - The page tables: boot.asm's three, and low_page_table.
+    ; Nothing writes to them after this function. The new entries only take
+    ; effect at the cr3 write below, so until then we can still change the PD.
+    mov rdi, kernel_ro_after_init_start
+    mov rsi, kernel_ro_after_init_end
+    mov rdx, PAGE_WRITABLE
+    call clear_page_bits
+    mov rdi, BOOT_TABLES_START
+    mov rsi, BOOT_TABLES_END
+    mov rdx, PAGE_WRITABLE
+    call clear_page_bits
+    mov rdi, low_page_table
+    lea rsi, [rdi + PAGE_SIZE]
     mov rdx, PAGE_WRITABLE
     call clear_page_bits
 

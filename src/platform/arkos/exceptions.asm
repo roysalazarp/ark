@@ -270,7 +270,15 @@ exception_name_29: db "29, VMM communication", 0
 exception_name_30: db "30, security exception", 0
 exception_name_31: db "31, reserved", 0
 
-section .data
+; The three tables. exceptions_init fills them in, then paging_init (in
+; kernel.asm) makes these pages read-only. Otherwise a bug that lets someone
+; write to memory could point an IDT entry, or the emergency stack, at code
+; or data of their own. kernel.ld gives this section whole pages of its own.
+; The CPU itself writes to the GDT only to set an entry's "accessed" or
+; "busy" flag when the entry is first used. Read-only, that write would
+; fault, so every entry gets its flag before paging_init runs: the code
+; entry starts with it, and ltr sets the TSS entry's.
+section .ro_after_init progbits alloc noexec write align=4096
 
 ; The new GDT. Same code segment as the boot sector's, plus the TSS entry,
 ; which exceptions_init fills in (its address can only be split at run time).
@@ -278,8 +286,9 @@ align 16
 gdt:
     dq 0                        ; Entry 0 must be empty.
 .code:
-    ; Present, ring 0, code, executable, and the "L" bit (64-bit).
-    dq (1 << 47) | (1 << 44) | (1 << 43) | (1 << 53)
+    ; Present, ring 0, code, executable, the "L" bit (64-bit), and
+    ; "accessed" (bit 40).
+    dq (1 << 47) | (1 << 44) | (1 << 43) | (1 << 53) | (1 << 40)
 .tss:
     dq 0, 0                     ; 16 bytes, filled in by exceptions_init.
 .end:
@@ -292,13 +301,14 @@ idt_pointer:
     dw IDT_ENTRIES * IDT_ENTRY_SIZE - 1
     dq idt
 
+; times ... db 0, not resb: this section is stored in the file, like .data.
+align 16
+tss: times TSS_SIZE db 0
+
+align 16
+idt: times IDT_ENTRIES * IDT_ENTRY_SIZE db 0 ; Entries we don't fill stay 0: "not present".
+
 section .bss
-
-alignb 16
-tss: resb TSS_SIZE
-
-alignb 16
-idt: resb IDT_ENTRIES * IDT_ENTRY_SIZE ; Entries we don't fill stay 0: "not present".
 
 alignb 16
 emergency_stack: resb EMERGENCY_STACK_SIZE
