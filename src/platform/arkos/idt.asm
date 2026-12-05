@@ -2,6 +2,7 @@
 ; to run for each signal number ("vector"), 0 to 255. It's shared:
 ;   0-31   the CPU's exceptions, like a page fault (exceptions.asm)
 ;   32     the millisecond timer (timer.asm)
+;   39     the PIC's spurious interrupt, ignored (timer.asm)
 ;   the rest, other devices later, like the network card
 ; Each of those files points its own entries at its handlers with
 ; idt_set_gate, then kernel.asm loads the table with idt_load. Entries

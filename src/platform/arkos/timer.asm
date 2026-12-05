@@ -73,6 +73,13 @@ PIC_END_OF_INTERRUPT equ 0x20
 IRQ_BASE     equ 32
 TIMER_VECTOR equ IRQ_BASE + 0
 
+; When a line's signal goes away before the CPU asks the first PIC which
+; line it was, the PIC still has to answer, and it answers IRQ 7: a
+; "spurious" interrupt that no device sent. It can come even though IRQ 7
+; is masked. With no IDT entry the CPU would fault and the kernel would
+; halt, so it gets a handler that does nothing.
+SPURIOUS_VECTOR equ IRQ_BASE + 7
+
 ; cpuid 0x80000007 sets edx bit 8 when the TSC is "invariant": it counts at
 ; the same speed whatever the CPU does (power saving, changing speed). Old
 ; CPUs without it slow the TSC down with the CPU, and the time drifts.
@@ -150,6 +157,10 @@ timer_init:
                                 ; emergency one, so an exception inside the
                                 ; handler can't overwrite it.
     call idt_set_gate
+    mov rdi, SPURIOUS_VECTOR
+    mov rsi, spurious_interrupt
+    xor edx, edx
+    call idt_set_gate
 
     ; --- PIC ---
     ; Starting the chips over is a fixed sequence of four "initialization
@@ -208,6 +219,12 @@ timer_interrupt:
     mov al, PIC_END_OF_INTERRUPT
     out PIC1_COMMAND, al
     pop rax
+    iretq
+
+; The spurious IRQ 7 handler. No device asked for anything, so there is
+; nothing to do. No end of interrupt either: the PIC didn't count this one
+; as started, so telling it one ended could end a real one instead.
+spurious_interrupt:
     iretq
 
 section .rodata
