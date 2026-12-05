@@ -26,6 +26,7 @@
         },
         {
             // Same as above, but with the pure assembly kernel (kernel.asm).
+            // Its build starts by generating platform.inc.
             "label": "arkos: start qemu for debugging (asm)",
             "type": "shell",
             "command": "${workspaceFolder}/build_os.sh asm debug",
@@ -34,7 +35,23 @@
                 "pattern": { "regexp": "^__never_matches__$" },
                 "background": {
                     "activeBegins": true,
-                    "beginsPattern": "^Building kernel",
+                    "beginsPattern": "^Generating",
+                    "endsPattern": "^QEMU is waiting for the debugger"
+                }
+            }
+        },
+        {
+            // The assembly kernel with the test app (src/platform/arkos/test/app.c)
+            // instead of the real one.
+            "label": "arkos: start qemu for debugging (asm, test app)",
+            "type": "shell",
+            "command": "${workspaceFolder}/build_os.sh asm test debug",
+            "isBackground": true,
+            "problemMatcher": {
+                "pattern": { "regexp": "^__never_matches__$" },
+                "background": {
+                    "activeBegins": true,
+                    "beginsPattern": "^Generating",
                     "endsPattern": "^QEMU is waiting for the debugger"
                 }
             }

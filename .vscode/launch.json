@@ -146,6 +146,60 @@
             ],
             "preLaunchTask": "arkos: start qemu for debugging (asm)",
             "postDebugTask": "arkos: stop qemu"
+        },
+        {
+            // "Debug Ark OS (asm)" with the test app
+            // (src/platform/arkos/test/app.c) instead of the real one.
+            "name": "Debug Ark OS (asm, test app)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/debug/arkos/kernel.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/bin/gdb",
+            "miDebuggerServerAddress": "localhost:1234",
+            "stopAtEntry": false,
+            "setupCommands": [
+                { "text": "set confirm off" },
+                {
+                    "description": "Also load boot.asm's debug info",
+                    "text": "add-symbol-file ${workspaceFolder}/debug/arkos/boot.elf"
+                },
+                {
+                    "description": "The kernel runs as 64-bit x86 code",
+                    "text": "set architecture i386:x86-64",
+                    "ignoreFailures": true
+                }
+            ],
+            "preLaunchTask": "arkos: start qemu for debugging (asm, test app)",
+            "postDebugTask": "arkos: stop qemu"
+        },
+        {
+            // "Debug Ark OS (asm, test app)" for macOS, with the
+            // x86_64-elf-gdb from Homebrew.
+            "name": "Debug Ark OS (asm, test app, macOS)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/debug/arkos/kernel.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/local/bin/x86_64-elf-gdb",
+            "miDebuggerServerAddress": "localhost:1234",
+            "stopAtEntry": false,
+            "setupCommands": [
+                { "text": "set confirm off" },
+                {
+                    "description": "Also load boot.asm's debug info",
+                    "text": "add-symbol-file ${workspaceFolder}/debug/arkos/boot.elf"
+                },
+                {
+                    "description": "The kernel runs as 64-bit x86 code",
+                    "text": "set architecture i386:x86-64",
+                    "ignoreFailures": true
+                }
+            ],
+            "preLaunchTask": "arkos: start qemu for debugging (asm, test app)",
+            "postDebugTask": "arkos: stop qemu"
         }
     ]
 }
