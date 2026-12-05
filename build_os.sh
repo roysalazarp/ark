@@ -15,6 +15,11 @@
 #        ./build_os.sh asm run
 #        ./build_os.sh asm debug
 #
+# After "asm", put "test" to link the small test app (src/platform/arkos/
+# test/app.c) instead of the real one (everything in src/ outside
+# src/platform/). It checks the kernel on its own, without Ark's modules:
+#        ./build_os.sh asm test run
+#
 # Runs on Linux and macOS. On macOS, install the cross tools first:
 #   brew install qemu nasm x86_64-elf-gcc x86_64-elf-binutils x86_64-elf-gdb
 set -euo pipefail
@@ -53,6 +58,16 @@ if [[ "${1:-}" == "asm" ]]; then
     shift
 fi
 
+APP="real"
+if [[ "${1:-}" == "test" ]]; then
+    if [[ "$KERNEL_LANGUAGE" != "asm" ]]; then
+        echo "ERROR: the test app is only for the assembly kernel: ./build_os.sh asm test"
+        exit 1
+    fi
+    APP="test"
+    shift
+fi
+
 # Freestanding 64-bit kernel: no C library, no OS underneath.
 #   -O0                  no optimizing, so a debugger steps line by line
 #                        (like build.sh's debug build)
@@ -84,7 +99,7 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
         -ffreestanding -nostdinc -isystem "$($CC -print-file-name=include)" \
         "$SRC/platform_check.c"
 
-    echo "Step 1: building the app into $OUT/app.a..."
+    echo "Step 1: building the $APP app into $OUT/app.a..."
     # The app is the program a customer writes. It knows nothing about the
     # kernel: it only talks to it through include/ark/platform.h. Its objects
     # are bundled into a static library, app.a, which step 3 links into the
@@ -106,11 +121,15 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
                -fno-pic -fno-asynchronous-unwind-tables
                -fstack-protector-strong -mstack-protector-guard=global
                -mno-red-zone)
-    # (a while-read loop, not mapfile: macOS ships bash 3.2, which lacks it)
     APP_SOURCES=()
-    while IFS= read -r source; do
-        APP_SOURCES+=("$source")
-    done < <(find src -path src/platform -prune -o -type f -name '*.c' -print | sort)
+    if [[ "$APP" == "test" ]]; then
+        APP_SOURCES=("$SRC/test/app.c")
+    else
+        # (a while-read loop, not mapfile: macOS ships bash 3.2, which lacks it)
+        while IFS= read -r source; do
+            APP_SOURCES+=("$source")
+        done < <(find src -path src/platform -prune -o -type f -name '*.c' -print | sort)
+    fi
     APP_OBJECTS=()
     mkdir -p "$OUT/app"
     for source in "${APP_SOURCES[@]}"; do
