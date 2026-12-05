@@ -10,13 +10,15 @@
 ;      stack canary for the app's C code.
 ;   3. Sets up handlers for CPU exceptions (exceptions.asm), and a guard
 ;      page below the stack, so crashes print what went wrong. Measures the
-;      CPU's cycle counter and starts the millisecond tick (timer.asm).
+;      CPU's cycle counter and sets up the timer that wakes it (timer.asm).
 ;   4. Sets up the network card (virtio_net.asm), if there is one. Nothing
 ;      uses it yet.
 ;   5. Turns on SSE, which compiled C code may use.
-;   6. Gives the app its permanent and transient memory.
-;   7. Calls ark_app_update in a loop, once per millisecond tick, with the
-;      time in ArkInput.now_ms and no events yet.
+;   6. Gives the app its permanent and transient memory: as much as it
+;      asked for with ARK_APP_RESOURCES (include/ark/platform.h).
+;   7. Calls ark_app_update in a loop, with the time in ArkInput.now_ms and
+;      no events yet. In between, the CPU sleeps until the time the app
+;      asked for in ArkOutput.wake_at_ms.
 ;
 ; Calling C: the System V convention, which GCC uses.
 ;   - Arguments go in rdi, rsi, rdx, rcx, r8, r9 (in that order).
@@ -44,9 +46,6 @@ E820_EXTRA         equ 20
 E820_FREE          equ 1        ; Type: free RAM.
 
 MIB equ 1024 * 1024
-PERMANENT_MEMORY_SIZE equ 64 * MIB  ; Same sizes the Linux platform uses.
-TRANSIENT_MEMORY_SIZE equ 64 * MIB
-APP_MEMORY_SIZE       equ PERMANENT_MEMORY_SIZE + TRANSIENT_MEMORY_SIZE
 LOW_MEMORY_END        equ 1 * MIB    ; Below: BIOS leftovers and the kernel.
 MAPPED_MEMORY_END     equ 1024 * MIB ; boot.asm's page tables stop here.
 
@@ -78,10 +77,12 @@ STACK_SIZE         equ 64 * 1024
 MAX_SENDS_PER_TICK equ 1024     ; Same as the Linux platform.
 
 extern ark_app_update           ; In app.c.
+extern ark_app_resources        ; In app.c too: ARK_APP_RESOURCES.
 extern exceptions_init          ; In exceptions.asm.
 extern serial_init              ; In serial.asm.
 extern timer_init               ; In timer.asm.
 extern timer_now_ms
+extern timer_arm
 extern timer_ticks
 extern idt_load                 ; In idt.asm.
 extern platform_log
@@ -102,6 +103,19 @@ section .text.start progbits alloc exec nowrite align=16
 
 global kernel_start
 kernel_start:
+    jmp short kernel_body       ; Over the header: it's data, not code.
+
+; The image header, at a fixed place: 8 bytes into the image. The Ark
+; hypervisor reads it before it starts this kernel as a guest, to know how
+; much memory and CPU the app asked for. The address of ark_app_resources
+; is where it is once loaded at 0x10000; the hypervisor subtracts 0x10000
+; to find it in the image. Must match hypervisor/hypervisor.inc.
+    times 8 - ($ - kernel_start) db 0
+image_header:
+    db "ARKIMAGE"               ; Says: this is an Ark image with a header.
+    dq ark_app_resources
+
+kernel_body:
 
 ; --- 1. BSS and stack ---------------------------------------------------------
 
@@ -159,9 +173,21 @@ kernel_start:
 
 ; --- 6. App memory ------------------------------------------------------------
 
+    ; As much as the app asked for: r12 permanent, r13 transient. Both stay
+    ; below 1 GiB, so their sum can't overflow, and find_app_memory says no
+    ; if it doesn't fit.
+    mov r12, [ark_app_resources + ARK_APP_RESOURCES_PERMANENT]
+    mov r13, [ark_app_resources + ARK_APP_RESOURCES_TRANSIENT]
+    mov rax, MAPPED_MEMORY_END
+    cmp r12, rax
+    ja .no_memory
+    cmp r13, rax
+    ja .no_memory
+    lea rdi, [r12 + r13]
     call find_app_memory        ; rax = where the app's memory starts, or 0.
     test rax, rax
     jnz .found
+.no_memory:
     mov rdi, no_memory_message
     mov rsi, no_memory_message_length
     call platform_log
@@ -169,7 +195,7 @@ kernel_start:
 .found:
     ; The app expects both blocks to start as zeros.
     mov rdi, rax
-    mov rcx, APP_MEMORY_SIZE
+    lea rcx, [r12 + r13]
     mov rbx, rax                ; rbx survives the rep stosb (and C calls).
     xor eax, eax
     rep stosb
@@ -178,10 +204,10 @@ kernel_start:
     ; stay zero from the BSS clear.
     mov rdi, app_memory
     mov [rdi + ARK_APP_MEMORY_PERMANENT], rbx
-    mov qword [rdi + ARK_APP_MEMORY_PERMANENT_SIZE], PERMANENT_MEMORY_SIZE
-    lea rax, [rbx + PERMANENT_MEMORY_SIZE]
+    mov [rdi + ARK_APP_MEMORY_PERMANENT_SIZE], r12
+    lea rax, [rbx + r12]
     mov [rdi + ARK_APP_MEMORY_TRANSIENT], rax
-    mov qword [rdi + ARK_APP_MEMORY_TRANSIENT_SIZE], TRANSIENT_MEMORY_SIZE
+    mov [rdi + ARK_APP_MEMORY_TRANSIENT_SIZE], r13
     mov qword [rdi + ARK_APP_MEMORY_LOG], platform_log
 
 ; --- 7. The update loop --------------------------------------------------------
@@ -198,37 +224,62 @@ kernel_start:
     mov rsi, loop_message_length
     call platform_log
 
-    sti                         ; Interrupts on: the timer starts ticking.
+    sti                         ; Interrupts on: the timer can wake us.
 
     ; Each time round: give the app the time, call it, then sleep until the
-    ; next tick. If a tick already came while the app ran, go again at once.
+    ; time it asked for (wake_at_ms). A sleeping CPU costs nothing, and
+    ; under the Ark hypervisor the core goes to other guests meanwhile.
+    ; One alarm reaches at most PIT_MAX_ALARM_MS ahead, so a long sleep is
+    ; a few alarms in a row; the app isn't called in between.
+    ;
+    ; When events come in (the network card, later), its interrupt must
+    ; wake this loop too, so the app sees them at once.
 .update:
-    mov r12, [timer_ticks]      ; r12 = the tick count now. Kept across calls.
     call timer_now_ms           ; The time comes from the cycle counter.
     mov rdi, app_input
     mov [rdi + ARK_INPUT_NOW_MS], rax
-    mov rdi, app_output         ; Start each tick with nothing asked for,
+    mov rdi, app_output         ; Start each time with nothing asked for,
     mov qword [rdi + ARK_OUTPUT_SEND_COUNT], 0      ; like the Linux platform.
     mov qword [rdi + ARK_OUTPUT_CONNECT_COUNT], 0
+    mov qword [rdi + ARK_OUTPUT_WAKE_AT_MS], 0
 
     ; ark_app_update(&app_memory, &app_input, &app_output)
     mov rdi, app_memory
     mov rsi, app_input
     mov rdx, app_output
     call ark_app_update
+    mov r12, [app_output + ARK_OUTPUT_WAKE_AT_MS] ; r12 = when to wake. Kept
+                                                  ; across calls, like r13.
+
+    ; How long to sleep: 0 means the next millisecond; a time already past
+    ; means call the app again now.
+.sleep:
+    mov edi, 1
+    test r12, r12
+    jz .arm
+    call timer_now_ms
+    cmp rax, r12
+    jae .update
+    mov rdi, r12
+    sub rdi, rax                ; ms to go. timer_arm cuts it to one alarm.
+.arm:
+    mov r13, [timer_ticks]      ; r13 = the alarm count before this alarm.
+    call timer_arm
 
 .wait:
-    ; cli first, so the tick can't arrive between the check and hlt: then
+    ; cli first, so the alarm can't go off between the check and hlt: then
     ; hlt would sleep through it. sti only takes effect after the next
     ; instruction, so "sti; hlt" can't miss it either.
     cli
-    cmp [timer_ticks], r12
-    jne .ticked
+    cmp [timer_ticks], r13
+    jne .woken
     sti
-    hlt                         ; Sleep until an interrupt: the next tick.
+    hlt                         ; Sleep until an interrupt: the alarm.
     jmp .wait
-.ticked:
+.woken:
     sti
+    test r12, r12
+    jnz .sleep                  ; Time yet? If not, sleep some more.
     jmp .update
 
 halt_forever:
@@ -463,8 +514,8 @@ __stack_chk_fail:
 
 ; --- App memory ---------------------------------------------------------------
 
-; find_app_memory() -> rax: the start of APP_MEMORY_SIZE bytes of free RAM,
-; or 0 if no piece of the memory map is big enough.
+; find_app_memory(rdi = bytes needed) -> rax: the start of that many bytes
+; of free RAM, or 0 if no piece of the memory map is big enough.
 ;
 ; Only memory between LOW_MEMORY_END and MAPPED_MEMORY_END counts. Below
 ; 1 MiB is small and full of BIOS leftovers, the kernel and the page tables.
@@ -496,7 +547,7 @@ find_app_memory:
     cmp rax, rdx                         ; Nothing left of this piece?
     jae .skip
     sub rdx, rax                         ; rdx = size of what's left
-    cmp rdx, APP_MEMORY_SIZE
+    cmp rdx, rdi
     jae .found                           ; Big enough: rax is the answer.
 .skip:
     add rsi, E820_ENTRY_SIZE
@@ -524,7 +575,7 @@ no_nx_message_length equ $ - no_nx_message
 no_memory_message: db "ark os: not enough free memory for the app"
 no_memory_message_length equ $ - no_memory_message
 
-loop_message: db "ark os: calling the app every millisecond"
+loop_message: db "ark os: calling the app, and sleeping in between"
 loop_message_length equ $ - loop_message
 
 ; Written once at boot, then made read-only by paging_init, like the tables

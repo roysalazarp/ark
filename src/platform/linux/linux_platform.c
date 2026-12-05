@@ -826,6 +826,7 @@ int main(int argc, char **argv) {
         output.connects = connects;
         output.connect_count = 0;
         output.connect_capacity = ARK_MAX_UPSTREAMS;
+        output.wake_at_ms = 0;
 
         app.update(&app_memory, &input, &output);
 

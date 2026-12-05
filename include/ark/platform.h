@@ -123,9 +123,57 @@ typedef struct {
     ArkConnect *connects;
     size_t connect_count;
     size_t connect_capacity;
+
+    /*
+     * When to call update again if nothing happens, as an input->now_ms
+     * value. Until then the platform may let the CPU sleep, which is how
+     * an idle app costs (almost) nothing. It may call earlier, for example
+     * when an event comes in, so the app still checks the time itself.
+     * 0, the value at the start of every update, means "soon": on the
+     * next tick, about a millisecond. A time already past means "now".
+     */
+    unsigned long wake_at_ms;
 } ArkOutput;
 
 #define ARK_APP_UPDATE(name) void name(ArkAppMemory *memory, const ArkInput *input, ArkOutput *output)
 typedef ARK_APP_UPDATE(ArkAppUpdate);
+
+/*
+ * What the app asks for, like the size of a cloud machine. Every app states
+ * it once, at file scope, with ARK_APP_RESOURCES:
+ *
+ *   ARK_APP_RESOURCES(64, 64, 25);   64 MiB + 64 MiB, a quarter of a core
+ *
+ * Memory is in whole MiB. CPU is a whole percent of one core, from 1 to
+ * 100: below 1%, a guest's turns would be so few and short that switching
+ * to it would waste much of them. Whole numbers only: a fraction like 0.5,
+ * or a CPU share outside 1-100, stops the build (the typedef below),
+ * instead of quietly becoming 0.
+ *
+ * Ark OS gives the app exactly this much permanent and transient memory.
+ * The Ark hypervisor reads it from the kernel image before starting it as
+ * a guest: it reserves the memory (plus 1 MiB for the kernel) and lets the
+ * guest use at most that share of one CPU core. A guest that doesn't fit
+ * in what's left isn't started.
+ */
+typedef struct {
+    unsigned long permanent_memory_size; /* Bytes. */
+    unsigned long transient_memory_size; /* Bytes. */
+    unsigned long cpu_percent;           /* 1 to 100: a share of one core. */
+} ArkAppResources;
+
+#define ARK_MIB(n) ((unsigned long)(n) * 1024ul * 1024ul)
+
+/* x % 1 only compiles for whole numbers, so a fraction like 0.5 is an
+ * error. A false check makes the array's size -1, also an error, whose
+ * message names the typedef. */
+#define ARK_APP_RESOURCES(permanent_mib, transient_mib, cpu_percent) \
+    typedef char ark_app_resources_must_be_whole_numbers_and_cpu_1_to_100[ \
+        ((permanent_mib) % 1 == 0 && (transient_mib) % 1 == 0 && \
+         (cpu_percent) % 1 == 0 && \
+         (cpu_percent) >= 1 && (cpu_percent) <= 100) ? 1 : -1]; \
+    const ArkAppResources ark_app_resources = { ARK_MIB(permanent_mib), ARK_MIB(transient_mib), (cpu_percent) }
+
+extern const ArkAppResources ark_app_resources;
 
 #endif

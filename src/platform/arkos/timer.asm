@@ -1,12 +1,14 @@
-; Time, and the millisecond tick that wakes the app.
+; Time, and the alarm that wakes the app.
 ;
 ; Two separate jobs:
 ;   - Telling the time (ArkInput.now_ms): from the CPU's cycle counter, the
 ;     TSC (time stamp counter). It goes up by itself inside the CPU, a few
 ;     billion times a second, and rdtsc reads it. timer_init measures how
 ;     many cycles make a millisecond; timer_now_ms divides by that.
-;   - Waking the CPU: a timer interrupt about every millisecond, so the
-;     kernel's update loop runs again after hlt.
+;   - Waking the CPU: an alarm. Before the update loop sleeps (hlt), it
+;     sets the timer to go off once, when the app next needs to run
+;     (timer_arm). One interrupt then wakes it. An app with nothing to do
+;     for a second sleeps for a second, instead of waking every millisecond.
 ; Counting the interrupts would tell the time too, but only if none is
 ; ever lost, and an emulator like QEMU can drop some when it can't keep up.
 ; Then the time falls behind. The TSC keeps counting whatever happens.
@@ -15,8 +17,10 @@
 ;   PIT  The timer chip. It counts down on its own crystal, 1,193,182 times
 ;        a second, separately from the CPU. It has three counters
 ;        ("channels"):
-;          0  Sends a signal ("IRQ 0") each time it reaches 0, and starts
-;             again. We set it to start from 1193: about 1000 times a second.
+;          0  Counts down once from what we set, then sends a signal
+;             ("IRQ 0"): the alarm. 1193 counts are about a millisecond, and
+;             the count is 16 bits, so one alarm is at most about 54 ms
+;             away. A longer sleep is several alarms in a row.
 ;          2  Can count down once, and the kernel can read when it's done,
 ;             without interrupts. timer_init uses it to measure the TSC.
 ;   PIC  The interrupt controller. It passes channel 0's signal on to the
@@ -34,17 +38,27 @@ extern idt_set_gate             ; In idt.asm.
 extern platform_log             ; In serial.asm.
 
 global timer_init
+global timer_arm
+global timer_tick_every_ms      ; For the hypervisor.
 global timer_now_ms
 global timer_ticks
+global timer_tsc_per_ms         ; The hypervisor reads it too.
 
 PIT_CHANNEL_0 equ 0x40          ; Write a starting count here, low byte first.
 PIT_CHANNEL_2 equ 0x42
 PIT_COMMAND   equ 0x43
 ; Channel 0, low byte then high byte, mode 2 ("rate generator": signal,
-; reload, repeat), counting in binary.
+; reload, repeat), binary. Only the hypervisor uses it: it needs a steady
+; tick to share the core out.
 PIT_TICK_MODE equ 0x34
+
+; Channel 0, low byte then high byte, mode 0 ("count down once, then
+; set the output": the signal), counting in binary.
+PIT_ALARM_MODE equ 0x30
 PIT_FREQUENCY equ 1193182
-PIT_TICK_COUNT equ 1193         ; PIT_FREQUENCY / 1000, rounded.
+PIT_COUNTS_PER_MS equ 1193      ; PIT_FREQUENCY / 1000, rounded.
+; The longest alarm: 54 * 1193 = 64,422 still fits in 16 bits.
+PIT_MAX_ALARM_MS equ 54
 
 ; Channel 2, low byte then high byte, mode 0 ("count down once, then set
 ; the output"), binary.
@@ -83,6 +97,15 @@ SPURIOUS_VECTOR equ IRQ_BASE + 7
 ; cpuid 0x80000007 sets edx bit 8 when the TSC is "invariant": it counts at
 ; the same speed whatever the CPU does (power saving, changing speed). Old
 ; CPUs without it slow the TSC down with the CPU, and the time drifts.
+; A hypervisor may tell us the TSC's speed instead (VMware, KVM and Ark's
+; own do): cpuid 1 sets ecx bit 31 under a hypervisor, leaf 0x40000000
+; gives its highest leaf, and leaf 0x40000010 the speed in kHz (cycles per
+; ms). Better than measuring there: a guest may be paused in the middle of
+; the measurement, which would then count the pause too.
+CPUID_FEATURES      equ 1
+UNDER_HYPERVISOR    equ 1 << 31
+CPUID_HYPERVISOR    equ 0x40000000
+CPUID_HYPERVISOR_TSC equ 0x40000010
 CPUID_MAX_EXTENDED equ 0x80000000
 CPUID_POWER        equ 0x80000007
 INVARIANT_TSC      equ 1 << 8
@@ -113,8 +136,31 @@ timer_init:
     mov rsi, not_invariant_message_length
     call platform_log
 
-    ; --- Measure the TSC against channel 2 ---
+    ; --- The TSC's speed from the hypervisor, if there is one ---
 .measure:
+    mov eax, CPUID_FEATURES
+    cpuid
+    test ecx, UNDER_HYPERVISOR
+    jz .measure_it
+    mov eax, CPUID_HYPERVISOR
+    cpuid
+    cmp eax, CPUID_HYPERVISOR_TSC
+    jb .measure_it
+    cmp eax, CPUID_HYPERVISOR + 0xFF ; Above the hypervisor's range: no
+    ja .measure_it                   ; hypervisor answered, it's garbage.
+    mov eax, CPUID_HYPERVISOR_TSC
+    cpuid
+    test eax, eax
+    jz .measure_it
+    mov [tsc_per_ms], rax       ; kHz: cycles per millisecond.
+    rdtsc
+    shl rdx, 32
+    or rax, rdx
+    mov [tsc_start], rax        ; Time 0 is now.
+    jmp .interrupts
+
+    ; --- Measure the TSC against channel 2 ---
+.measure_it:
     in al, SYSTEM_CONTROL
     and al, ~SPEAKER
     or al, CHANNEL_2_GATE
@@ -151,6 +197,7 @@ timer_init:
     out SYSTEM_CONTROL, al
 
     ; --- IDT entry ---
+.interrupts:
     mov rdi, TIMER_VECTOR
     mov rsi, timer_interrupt
     xor edx, edx                ; IST 0: run on the current stack, not the
@@ -186,15 +233,41 @@ timer_init:
     mov al, 0xFF
     out PIC2_DATA, al
 
-    ; --- PIT channel 0: the wake-up tick ---
-    mov al, PIT_TICK_MODE
-    out PIT_COMMAND, al
-    mov al, PIT_TICK_COUNT & 0xFF
-    out PIT_CHANNEL_0, al
-    mov al, PIT_TICK_COUNT >> 8
-    out PIT_CHANNEL_0, al
+    ; PIT channel 0 stays quiet until the first timer_arm.
 
     pop rbx
+    ret
+
+; timer_tick_every_ms(): a timer interrupt every millisecond, for good,
+; instead of alarms. The Ark hypervisor's scheduler runs on it.
+timer_tick_every_ms:
+    mov al, PIT_TICK_MODE
+    out PIT_COMMAND, al
+    mov al, PIT_COUNTS_PER_MS & 0xFF
+    out PIT_CHANNEL_0, al
+    mov al, PIT_COUNTS_PER_MS >> 8
+    out PIT_CHANNEL_0, al
+    ret
+
+; timer_arm(rdi = ms): one timer interrupt in about rdi milliseconds, at
+; least 1 and at most PIT_MAX_ALARM_MS: a longer wait has to arm again.
+; Replaces an alarm that hasn't gone off yet. Only changes rax and rdi.
+timer_arm:
+    test rdi, rdi
+    jnz .not_zero
+    mov edi, 1
+.not_zero:
+    cmp rdi, PIT_MAX_ALARM_MS
+    jbe .in_range
+    mov edi, PIT_MAX_ALARM_MS
+.in_range:
+    imul edi, edi, PIT_COUNTS_PER_MS
+    mov al, PIT_ALARM_MODE      ; Setting the mode stops the old count...
+    out PIT_COMMAND, al
+    mov eax, edi
+    out PIT_CHANNEL_0, al
+    mov al, ah
+    out PIT_CHANNEL_0, al       ; ...and the high byte starts the new one.
     ret
 
 ; timer_now_ms() -> rax: milliseconds since timer_init, from the TSC.
@@ -235,9 +308,10 @@ not_invariant_message_length equ $ - not_invariant_message
 section .bss
 
 alignb 8
-; How many timer interrupts have come. Not the time: some may be lost.
-; The update loop only checks whether it changed. Only timer_interrupt
+; How many alarms have gone off. Not the time: some may be lost. The
+; update loop only checks whether it changed. Only timer_interrupt
 ; writes it.
 timer_ticks: resq 1
 tsc_start:   resq 1             ; The TSC at time 0.
+timer_tsc_per_ms:
 tsc_per_ms:  resq 1             ; TSC cycles in one millisecond.

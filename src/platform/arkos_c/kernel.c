@@ -339,6 +339,7 @@ __attribute__((section(".text.start"))) void kernel_start(void)
         output.connects = connects;
         output.connect_count = 0;
         output.connect_capacity = ARK_MAX_UPSTREAMS;
+        output.wake_at_ms = 0;
 
         ark_app_update(&app_memory, &input, &output);
 

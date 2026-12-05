@@ -28,6 +28,13 @@
 #define ROWS_PREFIX "/rows/"
 #define HEADER_PREFIX "/header/"
 
+/*
+ * The machine this app needs: 64 MiB of permanent and 64 MiB of transient
+ * memory, and up to a quarter of a CPU core (25%). A constant, not state: the
+ * platform reads it before the app starts (see platform.h).
+ */
+ARK_APP_RESOURCES(64, 64, 25);
+
 /* Who owns each outbound id. See upstream.h. */
 enum {
     OWNER_POSTGRES = 1
@@ -373,4 +380,14 @@ ARK_APP_UPDATE(ark_app_update) {
      */
     ark_http_update(state->http, &tick.http);
     handle_requests(&tick);
+
+    /*
+     * With nothing coming in, the only work left is noticing timeouts, and
+     * those are seconds long, so checking once a second is enough. A new
+     * request or reply wakes us sooner.
+     *
+     * So a timeout may fire up to a second late: a 5 s one after 5 to 6 s.
+     * If one ever needs to be exact, wake at the soonest timeout instead.
+     */
+    output->wake_at_ms = input->now_ms + 1000;
 }

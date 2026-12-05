@@ -49,10 +49,16 @@ void platform_inc(void) {
     OFFSET(ARK_OUTPUT_CONNECTS, ArkOutput, connects);
     OFFSET(ARK_OUTPUT_CONNECT_COUNT, ArkOutput, connect_count);
     OFFSET(ARK_OUTPUT_CONNECT_CAPACITY, ArkOutput, connect_capacity);
+    OFFSET(ARK_OUTPUT_WAKE_AT_MS, ArkOutput, wake_at_ms);
     SIZE(ARK_OUTPUT_SIZE, ArkOutput);
 
     SIZE(ARK_SEND_SIZE, ArkSend);
     SIZE(ARK_CONNECT_SIZE, ArkConnect);
 
     LINE(ARK_MAX_UPSTREAMS, ARK_MAX_UPSTREAMS);
+
+    OFFSET(ARK_APP_RESOURCES_PERMANENT, ArkAppResources, permanent_memory_size);
+    OFFSET(ARK_APP_RESOURCES_TRANSIENT, ArkAppResources, transient_memory_size);
+    OFFSET(ARK_APP_RESOURCES_CPU_PERCENT, ArkAppResources, cpu_percent);
+    SIZE(ARK_APP_RESOURCES_SIZE, ArkAppResources);
 }

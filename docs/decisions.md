@@ -141,6 +141,39 @@ Where the kernel could read them from:
 Either way the app sees the same `ArkConfig`. Only the kernel knows where
 it came from.
 
+## Guest sizes
+
+Each app says how big a machine it needs, once, in its source:
+`ARK_APP_RESOURCES(64, 64, 25)` is 64 MiB of permanent memory, 64 MiB of
+transient memory, and a quarter of a CPU core (`include/ark/platform.h`).
+CPU is a whole percent of one core, at least 1%. Smaller shares would be
+possible, but a guest with so few, short turns spends much of each one
+switching in and warming the caches, so they aren't worth offering. Whole
+numbers only, so nothing gets rounded to 0; a fraction stops the build.
+It's like picking a cloud machine size: fixed, chosen up front, and
+reserved whether the app uses it or not. That's how EC2 instance types
+work, and it keeps one customer from squeezing another.
+
+Ark OS gives the app exactly that memory. The kernel image carries the
+request in a small header, so the Ark hypervisor can read it before it
+starts the image. It starts guests while the machine has room: memory for
+each (plus 1 MiB for its kernel), and CPU shares that add up to at most
+one core. A guest that doesn't fit isn't started. A guest may run its share
+and no more: 25 percent means 25 ms in every 100 ms.
+
+An idle guest costs almost nothing. Each update, the app says when it
+next needs to run (`ArkOutput.wake_at_ms`), and the kernel sleeps until
+then with a one-shot timer. Under the hypervisor a sleeping guest isn't
+run at all, so its share goes to the others. The test app, which logs
+once a second, makes about 100 VM exits a second; waking every
+millisecond, it made thousands.
+
+The hypervisor also measures what each guest actually uses, in CPU time and
+VM exits, so we can bill by use later, or offer cheaper machines that may
+burst.
+
+For now a guest has at most 1 GiB of memory, and all guests share one core.
+
 ## Open questions
 
 - What's the first paying product, and who buys it?

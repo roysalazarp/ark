@@ -6,8 +6,10 @@
  *   2. The hardware itself: the app writes to the serial port directly,
  *      with inline assembly, without asking the kernel.
  *
- * Then, since the kernel calls it every millisecond, it logs once a second
- * using input->now_ms, to show the timer and the update loop work.
+ * Then it logs once a second using input->now_ms, to show the timer and
+ * the update loop work. In between it asks to sleep until the next line
+ * (output->wake_at_ms), so the kernel calls it about once a second, not
+ * every millisecond.
  *
  * Build and run it with:
  *   ./build_os.sh asm test run
@@ -21,6 +23,9 @@
 #define COM1_LINE_STATUS (COM1 + 5)
 /* Line status bit: the port is ready for the next byte. */
 #define COM1_TX_EMPTY 0x20
+
+/* A small machine: 1 MiB of each kind of memory, a tenth of a core. */
+ARK_APP_RESOURCES(1, 1, 10);
 
 /* The x86 "in" and "out" instructions read and write I/O ports, which
  * C has no way to say. "a" puts the byte in al, "Nd" the port in dx. */
@@ -85,8 +90,6 @@ static void log_seconds(ArkAppMemory *memory, unsigned long seconds) {
 ARK_APP_UPDATE(ark_app_update) {
     TestState *state = (TestState *)memory->permanent;
 
-    (void)output;
-
     if (!memory->is_initialized) {
         static const char message[] = "test app: hello through the platform";
 
@@ -94,12 +97,12 @@ ARK_APP_UPDATE(ark_app_update) {
         serial_print_line("test app: hello straight to the serial port");
         state->next_log_ms = input->now_ms + 1000;
         memory->is_initialized = 1;
-        return;
-    }
-
-    if (input->now_ms >= state->next_log_ms) {
+    } else if (input->now_ms >= state->next_log_ms) {
         state->seconds++;
         log_seconds(memory, state->seconds);
         state->next_log_ms += 1000;
     }
+
+    /* Nothing to do until the next line: sleep till then. */
+    output->wake_at_ms = state->next_log_ms;
 }
