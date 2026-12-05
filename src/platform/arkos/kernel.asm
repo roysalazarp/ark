@@ -23,6 +23,8 @@
 
 [bits 64]
 
+; The app's structs as offsets and sizes. build_os.sh generates this file
+; from include/ark/platform.h (see generate/platform_inc.c).
 %include "platform.inc"
 
 ; The memory map the boot sector got from the BIOS. Must match boot.asm.
