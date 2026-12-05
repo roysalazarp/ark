@@ -21,7 +21,7 @@ PDPT_ADDRESS equ 0x2000         ; Level 3: one entry, pointing to the PD.
 PD_ADDRESS   equ 0x3000         ; Level 2: 512 entries of 2 MiB = the first 1 GiB.
 
 ; The memory map from the BIOS goes here, for the kernel to read.
-; Must match MEMORY_MAP_ADDRESS in kernel.c. Layout:
+; Must match MEMORY_MAP_ADDRESS in kernel.asm. Layout:
 ;   0x4000: 2-byte count of entries
 ;   0x4008: the entries, 24 bytes each (start, length, type, extra flags)
 MEMORY_MAP_ADDRESS equ 0x4000

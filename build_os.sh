@@ -9,8 +9,8 @@
 #                             or from a terminal:
 #                               gdb debug/arkos/kernel.elf -ex "target remote :1234"
 #
-# Put "asm" first to use the pure assembly kernel (kernel.asm) instead of
-# the C one (kernel.c):
+# Put "asm" first to use the pure assembly kernel (src/platform/arkos/)
+# instead of the C one (src/platform/arkos_c/):
 #        ./build_os.sh asm
 #        ./build_os.sh asm run
 #        ./build_os.sh asm debug
@@ -40,13 +40,16 @@ else
     file_size() { stat -c %s "$1"; }
 fi
 
-SRC="src/platform/arkos"
 OUT="debug/arkos"
 mkdir -p "$OUT"
 
+# The two kernels are separate platforms, each with its own boot sector and
+# linker script: src/platform/arkos/ (assembly) and src/platform/arkos_c/ (C).
 KERNEL_LANGUAGE="c"
+SRC="src/platform/arkos_c"
 if [[ "${1:-}" == "asm" ]]; then
     KERNEL_LANGUAGE="asm"
+    SRC="src/platform/arkos"
     shift
 fi
 
@@ -135,7 +138,7 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
     # The kernel objects come before app.a: the linker only takes from a
     # library the objects that define something still missing, such as
     # ark_app_update, and whatever those need in turn.
-    # Same linker script as the C kernel, so it lands at 0x10000 too.
+    # The linker script places the kernel at 0x10000, where boot.asm jumps.
     # It puts kernel_start (in .text.start) first, whatever the file order.
     "$LD" -m elf_x86_64 -T "$SRC/kernel.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
         "${KERNEL_OBJECTS[@]}" "$OUT/app.a" -o "$OUT/kernel.elf"
