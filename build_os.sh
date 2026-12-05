@@ -226,7 +226,11 @@ if [[ "$KERNEL_LANGUAGE" == "c" ]]; then
 fi
 
 # -nographic: no window; the serial port prints to this terminal.
-QEMU=(qemu-system-x86_64 -nographic -m 256M -drive file="$OUT/ark.img",format=raw)
+# The network card: virtio-net on PCI, modern only (disable-legacy=on), like
+# Firecracker's. -netdev user gives it a small network inside QEMU, with a
+# router at 10.0.2.2, and needs no admin rights.
+QEMU=(qemu-system-x86_64 -nographic -m 256M -drive file="$OUT/ark.img",format=raw
+      -device virtio-net-pci,netdev=net0,disable-legacy=on -netdev user,id=net0)
 
 case "${1:-}" in
     run)

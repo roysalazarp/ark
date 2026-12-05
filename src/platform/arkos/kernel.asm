@@ -11,9 +11,11 @@
 ;   3. Sets up handlers for CPU exceptions (exceptions.asm), and a guard
 ;      page below the stack, so crashes print what went wrong. Measures the
 ;      CPU's cycle counter and starts the millisecond tick (timer.asm).
-;   4. Turns on SSE, which compiled C code may use.
-;   5. Gives the app its permanent and transient memory.
-;   6. Calls ark_app_update in a loop, once per millisecond tick, with the
+;   4. Sets up the network card (virtio_net.asm), if there is one. Nothing
+;      uses it yet.
+;   5. Turns on SSE, which compiled C code may use.
+;   6. Gives the app its permanent and transient memory.
+;   7. Calls ark_app_update in a loop, once per millisecond tick, with the
 ;      time in ArkInput.now_ms and no events yet.
 ;
 ; Calling C: the System V convention, which GCC uses.
@@ -51,12 +53,23 @@ MAPPED_MEMORY_END     equ 1024 * MIB ; boot.asm's page tables stop here.
 ; Paging. Must match boot.asm.
 BOOT_TABLES_START equ 0x1000    ; boot.asm's three page tables: PML4, PDPT, PD.
 BOOT_TABLES_END   equ 0x4000
+BOOT_PDPT_ADDRESS equ 0x2000    ; The level 3 table: 512 entries of 1 GiB.
 BOOT_PD_ADDRESS equ 0x3000      ; The level 2 table: 512 entries of 2 MiB.
 PAGE_SIZE       equ 4096
+LARGE_PAGE_SIZE equ 2 * MIB
 PAGE_PRESENT    equ 1 << 0
 PAGE_WRITABLE   equ 1 << 1
+PAGE_WRITE_THROUGH equ 1 << 3   ; With PAGE_NO_CACHE: "uncached", for
+PAGE_NO_CACHE   equ 1 << 4      ; device registers (see paging_init).
+PAGE_HUGE       equ 1 << 7      ; In a level 2 table: a whole 2 MiB page.
 PAGE_NO_EXECUTE equ 1 << 63     ; Only works once EFER.NXE is on.
 PD_ENTRIES      equ 512
+
+; The BIOS puts devices' registers (like the network card's) in the last
+; GiB below 4 GiB, above the RAM. paging_init maps that GiB too.
+; Must match virtio_net.asm.
+DEVICE_WINDOW_START equ 3 * 1024 * MIB
+DEVICE_WINDOW_PDPT_ENTRY equ 3  ; Each level 3 entry covers 1 GiB.
 
 EFER     equ 0xC0000080         ; A model-specific register (rdmsr/wrmsr).
 EFER_NXE equ 1 << 11            ; Turns on PAGE_NO_EXECUTE.
@@ -72,6 +85,7 @@ extern timer_now_ms
 extern timer_ticks
 extern idt_load                 ; In idt.asm.
 extern platform_log
+extern virtio_net_init          ; In virtio_net.asm.
 
 global stack_guard              ; For exceptions.asm, to spot a stack overflow.
 extern kernel_bss_start         ; Set by kernel.ld.
@@ -123,7 +137,14 @@ kernel_start:
     call idt_load               ; which makes the IDT read-only.
     call paging_init
 
-; --- 4. SSE -------------------------------------------------------------------
+; --- 4. Network card -------------------------------------------------------------
+
+    ; After paging_init, which maps the device window where the card's
+    ; registers are. It says on the serial port what it found. Ark OS runs
+    ; without a card too.
+    call virtio_net_init
+
+; --- 5. SSE -------------------------------------------------------------------
 
     ; GCC uses the SSE registers (xmm0-15) for copying memory and for floats.
     ; They start switched off, and the first SSE instruction would crash.
@@ -136,7 +157,7 @@ kernel_start:
     mov cr4, rax
     fninit                      ; Put the FPU in its standard starting state.
 
-; --- 5. App memory ------------------------------------------------------------
+; --- 6. App memory ------------------------------------------------------------
 
     call find_app_memory        ; rax = where the app's memory starts, or 0.
     test rax, rax
@@ -163,7 +184,7 @@ kernel_start:
     mov qword [rdi + ARK_APP_MEMORY_TRANSIENT_SIZE], TRANSIENT_MEMORY_SIZE
     mov qword [rdi + ARK_APP_MEMORY_LOG], platform_log
 
-; --- 6. The update loop --------------------------------------------------------
+; --- 7. The update loop --------------------------------------------------------
 
     ; ArkInput: no events yet. ArkOutput: where the app may put sends and
     ; connects. Nothing carries them out yet, so they're dropped each tick.
@@ -235,7 +256,9 @@ section .text
 ; jump to it, the CPU refuses to run it: a page fault whose error code has
 ; bit 4 set ("it was an instruction fetch").
 ;
-; The rest of the first 1 GiB stays in boot.asm's 2 MiB pages.
+; The rest of the first 1 GiB stays in boot.asm's 2 MiB pages. And it maps
+; the device window (3-4 GiB), where devices like the network card have
+; their registers.
 paging_init:
     ; NX needs CPU support: cpuid 0x80000001 says so in edx bit 20. Every
     ; 64-bit CPU in use today has it. cpuid also writes rbx, which callers
@@ -290,7 +313,8 @@ paging_init:
     ;   - The GDT, IDT and TSS, filled in by exceptions_init and
     ;     timer_init, and the stack canary (all in the .ro_after_init
     ;     section).
-    ;   - The page tables: boot.asm's three, and low_page_table.
+    ;   - The page tables: boot.asm's three, low_page_table and
+;     device_page_table.
     ; Nothing writes to them after this function. The new entries only take
     ; effect at the cr3 write below, so until then we can still change the PD.
     mov rdi, kernel_ro_after_init_start
@@ -302,6 +326,10 @@ paging_init:
     mov rdx, PAGE_WRITABLE
     call clear_page_bits
     mov rdi, low_page_table
+    lea rsi, [rdi + PAGE_SIZE]
+    mov rdx, PAGE_WRITABLE
+    call clear_page_bits
+    mov rdi, device_page_table
     lea rsi, [rdi + PAGE_SIZE]
     mov rdx, PAGE_WRITABLE
     call clear_page_bits
@@ -320,6 +348,23 @@ paging_init:
     mov rax, low_page_table
     or rax, PAGE_PRESENT | PAGE_WRITABLE
     mov [BOOT_PD_ADDRESS], rax
+
+    ; The device window, 3-4 GiB, in 2 MiB pages, each mapped to itself.
+    ; A device's registers aren't memory: reading one asks the device, and
+    ; writing one tells it to do something. So the CPU must not keep copies
+    ; in its cache, nor wait to write: the pages are "uncached". Never code.
+    mov rdi, device_page_table
+    mov rax, DEVICE_WINDOW_START | PAGE_PRESENT | PAGE_WRITABLE | PAGE_HUGE | PAGE_WRITE_THROUGH | PAGE_NO_CACHE | PAGE_NO_EXECUTE
+    mov rcx, PD_ENTRIES
+.next_device_entry:
+    mov [rdi], rax
+    add rax, LARGE_PAGE_SIZE
+    add rdi, 8
+    dec rcx
+    jnz .next_device_entry
+    mov rax, device_page_table
+    or rax, PAGE_PRESENT | PAGE_WRITABLE
+    mov [BOOT_PDPT_ADDRESS + DEVICE_WINDOW_PDPT_ENTRY * 8], rax
 
     ; The CPU caches page table entries. Writing cr3 empties that cache,
     ; so it reads our new entries.
@@ -495,6 +540,7 @@ section .bss nobits alloc noexec write align=4096
 ; Page tables must start on a 4 KiB boundary.
 alignb PAGE_SIZE
 low_page_table: resb PAGE_SIZE  ; 512 entries of 8 bytes: the first 2 MiB.
+device_page_table: resb PAGE_SIZE ; 512 entries of 2 MiB: the device window.
 
 ; A page that paging_init leaves out of the page tables. It sits right
 ; below the stack, which grows down, so overflowing the stack faults here.
