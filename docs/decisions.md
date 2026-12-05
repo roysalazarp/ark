@@ -26,6 +26,18 @@ modules (`http`, `postgres`, `upstream`, `memory`, `text`) are the SDK.
 
 The kernel gives the app its memory, and the app never allocates.
 
+The app doesn't link to the platform's functions. The platform hands them
+over as a table of function pointers, `ArkPlatformApi` (today only `log`),
+inside `ArkAppMemory`, the struct it passes on every update. We do it this
+way because that's how Handmade Hero does it. What it gets us:
+
+- **The same app on every platform.** Linux puts its own `log` in the table,
+  and Ark OS puts in one that writes to the serial port.
+- **Hot reload.** The app links to nothing in the platform, so the Linux
+  server can swap it while running. A freshly loaded app has empty globals,
+  but it gets the table again on its next update.
+- **No globals, no libc.** Everything the app can call is in one place.
+
 The app owns the machine. The platform is the easy tier: a very thin layer
 that does the common work, which most apps rely on. Under it, the app may use
 the hardware directly (other cores, interrupts, devices, page tables) from C
