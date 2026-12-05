@@ -20,14 +20,23 @@ It's a 10-15 year project, in stages:
 
 One program per machine. There are no processes, threads, `fork` or POSIX.
 
-The app is what `src/app/app.c` is today: freestanding C89 with no libc. It
-talks to the kernel only through `include/ark/platform.h` (`ark_app_update`).
-Ark's modules (`http`, `postgres`, `upstream`, `memory`, `text`) are the SDK.
+The app is what `src/app/app.c` is today: freestanding C89 with no libc. The
+kernel calls it through `include/ark/platform.h` (`ark_app_update`). Ark's
+modules (`http`, `postgres`, `upstream`, `memory`, `text`) are the SDK.
 
 The kernel gives the app its memory, and the app never allocates.
 
+The app owns the machine. The platform is the easy tier: a very thin layer
+that does the common work, which most apps rely on. Under it, the app may use
+the hardware directly (other cores, interrupts, devices, page tables) from C
+with inline assembly, or from assembly. Nothing in Ark stops it. That's safe
+because the hypervisor, not Ark, keeps customers apart. Going around the
+platform means the app takes over that part, and the platform can't help with
+it.
+
 Multicore comes later, still without threads: either one copy of the app per
-core, sharing nothing, or the kernel handing handlers out to cores.
+core, sharing nothing, or the kernel handing handlers out to cores. An app
+that wants something else can start and run the other cores itself.
 
 ## Build
 
