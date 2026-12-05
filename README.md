@@ -32,6 +32,9 @@ writing one new platform layer that fills in those structs; the app stays the sa
 The build keeps the app free of libc: it compiles without the system headers
 and fails to link if the app calls any function it doesn't define itself.
 
+Where Ark is going (its own OS, a cloud, a language) and why is in
+[docs/decisions.md](docs/decisions.md).
+
 ## Build and run
 
     ./build.sh            # debug build (-O0) into debug/

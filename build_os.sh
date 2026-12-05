@@ -25,6 +25,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     # macOS's own compiler and linker can't make ELF files: use the cross tools.
     CC=x86_64-elf-gcc
     LD=x86_64-elf-ld
+    AR=x86_64-elf-ar
     OBJCOPY=x86_64-elf-objcopy
     OBJDUMP=x86_64-elf-objdump
     NM=x86_64-elf-nm
@@ -32,6 +33,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
 else
     CC=gcc
     LD=ld
+    AR=ar
     OBJCOPY=objcopy
     OBJDUMP=objdump
     NM=nm
@@ -79,9 +81,12 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
         -ffreestanding -nostdinc -isystem "$($CC -print-file-name=include)" \
         "$SRC/platform_check.c"
 
-    echo "Building app..."
-    # The app is linked straight into the kernel: there is no loader to open
-    # a .so file. Same freestanding rules as build.sh, plus what a kernel needs:
+    echo "Step 1: building the app into $OUT/app.a..."
+    # The app is the program a customer writes. It knows nothing about the
+    # kernel: it only talks to it through include/ark/platform.h. Its objects
+    # are bundled into a static library, app.a, which step 3 links into the
+    # kernel (there is no loader to open a .so file at boot).
+    # Same freestanding rules as build.sh, plus what a kernel needs:
     #   -fno-pic             fixed addresses, set by kernel.ld
     #   -mno-red-zone        interrupts will write below the stack pointer
     #   -fstack-protector-strong
@@ -110,8 +115,13 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
         "$CC" "${APP_FLAGS[@]}" -c "$source" -o "$object"
         APP_OBJECTS+=("$object")
     done
+    # rcs: replace members, create the library if needed, and write an index
+    # of its symbols so the linker can find them. Start fresh, so objects from
+    # deleted sources don't linger in it.
+    rm -f "$OUT/app.a"
+    "$AR" rcs "$OUT/app.a" "${APP_OBJECTS[@]}"
 
-    echo "Building kernel (assembly)..."
+    echo "Step 2: assembling the kernel..."
     # Every .asm file except the boot sector, which is built on its own below.
     KERNEL_OBJECTS=()
     for source in "$SRC"/*.asm; do
@@ -120,10 +130,15 @@ if [[ "$KERNEL_LANGUAGE" == "asm" ]]; then
         nasm -f elf64 -g -F dwarf -I "$SRC/" "$source" -o "$object"
         KERNEL_OBJECTS+=("$object")
     done
+
+    echo "Step 3: linking the kernel and app.a into $OUT/kernel.elf..."
+    # The kernel objects come before app.a: the linker only takes from a
+    # library the objects that define something still missing, such as
+    # ark_app_update, and whatever those need in turn.
     # Same linker script as the C kernel, so it lands at 0x10000 too.
     # It puts kernel_start (in .text.start) first, whatever the file order.
     "$LD" -m elf_x86_64 -T "$SRC/kernel.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
-        "${KERNEL_OBJECTS[@]}" "${APP_OBJECTS[@]}" -o "$OUT/kernel.elf"
+        "${KERNEL_OBJECTS[@]}" "$OUT/app.a" -o "$OUT/kernel.elf"
 else
     # The app is linked into the kernel: there is no file system to load
     # libark.so from, as the Linux platform does. Same sources as build.sh.

@@ -1,0 +1,99 @@
+# Decisions
+
+What we decided about where Ark is going, and why. Change this file when a
+decision changes.
+
+## Goal
+
+A cloud where the customer's program is the whole machine: no Linux, no
+containers. The program and the kernel boot as one image, so each machine is
+small, boots in milliseconds, has a tiny attack surface, and many fit on one
+host.
+
+It's a 10-15 year project, in stages:
+
+- **Years 1-3:** customers write C apps against Ark's API.
+- **Years 3-7:** a full cloud: storage, a built-in database, and Rust.
+- **Year 7 and on:** our own language and toolchain.
+
+## Program model
+
+One program per machine. There are no processes, threads, `fork` or POSIX.
+
+The app is what `src/app/app.c` is today: freestanding C89 with no libc. It
+talks to the kernel only through `include/ark/platform.h` (`ark_app_update`).
+Ark's modules (`http`, `postgres`, `upstream`, `memory`, `text`) are the SDK.
+
+The kernel gives the app its memory, and the app never allocates.
+
+Multicore comes later, still without threads: either one copy of the app per
+core, sharing nothing, or the kernel handing handlers out to cores.
+
+## Build
+
+The app and the kernel are linked into one image. The kernel doesn't load
+the app at boot. `./build_os.sh asm` does it in three steps:
+
+1. Compile the app (every `.c` file in `src/` outside `src/platform/`) and
+   bundle it into a static library, `debug/arkos/app.a`. This is the program a
+   customer writes; it knows nothing about the kernel.
+2. Assemble the kernel.
+3. Link the kernel and `app.a` into `kernel.elf`.
+
+Calling something Ark doesn't have, like `fork` or `printf`, fails at compile
+or link time, on purpose.
+
+Later an `ark build` tool does this for customers. Customers send us source,
+not finished images.
+
+## Local equals production
+
+What runs locally is what runs in the cloud: the same image byte for byte,
+the same virtio hardware, and the same limits, set in one config file. Cloud
+services have local stand-ins.
+
+Emulation is slow on ARM Macs. That's acceptable: being correct matters more
+than being fast.
+
+## Hardware
+
+x86-64 first, ARM later.
+
+Today Ark OS boots through the BIOS in QEMU. For the cloud it needs:
+
+- a network driver and TCP/IP
+- virtio-net and virtio-block
+- direct 64-bit boot, like Firecracker's
+
+Booting on EC2 through the BIOS would need ENA and NVMe drivers instead, so
+virtio comes first.
+
+## Other languages
+
+- **Rust** fits: `#![no_std]`, the `x86_64-unknown-none` target, and a crate
+  we ship that wraps `include/ark/`.
+- **Go** is harder. TinyGo could work, but its reflection is partial and it
+  runs on one core.
+- **Python and Node** need Linux compatibility, which we're not building now.
+
+## Our own language (later)
+
+Close to assembly, not to C. It has real instructions (`mov`, `add`, `mul`),
+plus what makes assembly hard to read: named variables instead of registers,
+`if` and `while`, structs, and typed functions. Each line maps to about one
+instruction.
+
+It has its own small backend, not LLVM.
+
+The compiler is written in assembly: single-pass, with macros, and designed
+from the output we want. Later it's rewritten in the language itself. It lives
+in its own folder, such as `compiler/`.
+
+Things to learn from: PL/360, HLA, MASM's `.if`/`.while`, C--, and QBE's IL.
+
+## Open questions
+
+- What's the first paying product, and who buys it?
+- How do we spread work across cores?
+- Where does data live between requests?
+- When do we add ARM?
