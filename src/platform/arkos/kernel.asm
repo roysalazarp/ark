@@ -9,12 +9,12 @@
 ;   2. Sets up the serial port, so the app can log, and picks a random
 ;      stack canary for the app's C code.
 ;   3. Sets up handlers for CPU exceptions (exceptions.asm), and a guard
-;      page below the stack, so crashes print what went wrong. Starts the
-;      millisecond timer (timer.asm).
+;      page below the stack, so crashes print what went wrong. Measures the
+;      CPU's cycle counter and starts the millisecond tick (timer.asm).
 ;   4. Turns on SSE, which compiled C code may use.
 ;   5. Gives the app its permanent and transient memory.
-;   6. Calls ark_app_update in a loop, once per millisecond, with the time
-;      in ArkInput.now_ms and no events yet.
+;   6. Calls ark_app_update in a loop, once per millisecond tick, with the
+;      time in ArkInput.now_ms and no events yet.
 ;
 ; Calling C: the System V convention, which GCC uses.
 ;   - Arguments go in rdi, rsi, rdx, rcx, r8, r9 (in that order).
@@ -68,8 +68,9 @@ extern ark_app_update           ; In app.c.
 extern exceptions_init          ; In exceptions.asm.
 extern serial_init              ; In serial.asm.
 extern timer_init               ; In timer.asm.
+extern timer_now_ms
+extern timer_ticks
 extern idt_load                 ; In idt.asm.
-extern ticks_ms
 extern platform_log
 
 global stack_guard              ; For exceptions.asm, to spot a stack overflow.
@@ -181,9 +182,10 @@ kernel_start:
     ; Each time round: give the app the time, call it, then sleep until the
     ; next tick. If a tick already came while the app ran, go again at once.
 .update:
-    mov r12, [ticks_ms]         ; r12 = the time this update sees. Kept across the call.
+    mov r12, [timer_ticks]      ; r12 = the tick count now. Kept across calls.
+    call timer_now_ms           ; The time comes from the cycle counter.
     mov rdi, app_input
-    mov [rdi + ARK_INPUT_NOW_MS], r12
+    mov [rdi + ARK_INPUT_NOW_MS], rax
     mov rdi, app_output         ; Start each tick with nothing asked for,
     mov qword [rdi + ARK_OUTPUT_SEND_COUNT], 0      ; like the Linux platform.
     mov qword [rdi + ARK_OUTPUT_CONNECT_COUNT], 0
@@ -199,7 +201,7 @@ kernel_start:
     ; hlt would sleep through it. sti only takes effect after the next
     ; instruction, so "sti; hlt" can't miss it either.
     cli
-    cmp [ticks_ms], r12
+    cmp [timer_ticks], r12
     jne .ticked
     sti
     hlt                         ; Sleep until an interrupt: the next tick.
