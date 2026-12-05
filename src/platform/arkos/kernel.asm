@@ -9,10 +9,12 @@
 ;   2. Sets up the serial port, so the app can log, and picks a random
 ;      stack canary for the app's C code.
 ;   3. Sets up handlers for CPU exceptions (exceptions.asm), and a guard
-;      page below the stack, so crashes print what went wrong.
+;      page below the stack, so crashes print what went wrong. Starts the
+;      millisecond timer (timer.asm).
 ;   4. Turns on SSE, which compiled C code may use.
 ;   5. Gives the app its permanent and transient memory.
-;   6. Calls ark_app_update once, with no events.
+;   6. Calls ark_app_update in a loop, once per millisecond, with the time
+;      in ArkInput.now_ms and no events yet.
 ;
 ; Calling C: the System V convention, which GCC uses.
 ;   - Arguments go in rdi, rsi, rdx, rcx, r8, r9 (in that order).
@@ -65,6 +67,9 @@ MAX_SENDS_PER_TICK equ 1024     ; Same as the Linux platform.
 extern ark_app_update           ; In app.c.
 extern exceptions_init          ; In exceptions.asm.
 extern serial_init              ; In serial.asm.
+extern timer_init               ; In timer.asm.
+extern idt_load                 ; In idt.asm.
+extern ticks_ms
 extern platform_log
 
 global stack_guard              ; For exceptions.asm, to spot a stack overflow.
@@ -110,9 +115,11 @@ kernel_start:
     ; Before any C code runs: its functions check this value as they return.
     call stack_canary_init
 
-; --- 3. Exceptions and the stack guard ----------------------------------------
+; --- 3. Exceptions, the timer and the stack guard -----------------------------
 
-    call exceptions_init
+    call exceptions_init        ; Sets IDT entries 0-31...
+    call timer_init             ; ...and this one 32. Both before paging_init,
+    call idt_load               ; which makes the IDT read-only.
     call paging_init
 
 ; --- 4. SSE -------------------------------------------------------------------
@@ -155,15 +162,31 @@ kernel_start:
     mov qword [rdi + ARK_APP_MEMORY_TRANSIENT_SIZE], TRANSIENT_MEMORY_SIZE
     mov qword [rdi + ARK_APP_MEMORY_LOG], platform_log
 
-; --- 6. Call the app ----------------------------------------------------------
+; --- 6. The update loop --------------------------------------------------------
 
-    ; ArkInput: no events yet, and time starts at 0. All zero from the BSS.
-    ; ArkOutput: where the app may put sends and connects.
+    ; ArkInput: no events yet. ArkOutput: where the app may put sends and
+    ; connects. Nothing carries them out yet, so they're dropped each tick.
     mov rdi, app_output
     mov qword [rdi + ARK_OUTPUT_SENDS], sends
     mov qword [rdi + ARK_OUTPUT_SEND_CAPACITY], MAX_SENDS_PER_TICK
     mov qword [rdi + ARK_OUTPUT_CONNECTS], connects
     mov qword [rdi + ARK_OUTPUT_CONNECT_CAPACITY], ARK_MAX_UPSTREAMS
+
+    mov rdi, loop_message
+    mov rsi, loop_message_length
+    call platform_log
+
+    sti                         ; Interrupts on: the timer starts ticking.
+
+    ; Each time round: give the app the time, call it, then sleep until the
+    ; next tick. If a tick already came while the app ran, go again at once.
+.update:
+    mov r12, [ticks_ms]         ; r12 = the time this update sees. Kept across the call.
+    mov rdi, app_input
+    mov [rdi + ARK_INPUT_NOW_MS], r12
+    mov rdi, app_output         ; Start each tick with nothing asked for,
+    mov qword [rdi + ARK_OUTPUT_SEND_COUNT], 0      ; like the Linux platform.
+    mov qword [rdi + ARK_OUTPUT_CONNECT_COUNT], 0
 
     ; ark_app_update(&app_memory, &app_input, &app_output)
     mov rdi, app_memory
@@ -171,9 +194,19 @@ kernel_start:
     mov rdx, app_output
     call ark_app_update
 
-    mov rdi, app_returned_message
-    mov rsi, app_returned_message_length
-    call platform_log
+.wait:
+    ; cli first, so the tick can't arrive between the check and hlt: then
+    ; hlt would sleep through it. sti only takes effect after the next
+    ; instruction, so "sti; hlt" can't miss it either.
+    cli
+    cmp [ticks_ms], r12
+    jne .ticked
+    sti
+    hlt                         ; Sleep until an interrupt: the next tick.
+    jmp .wait
+.ticked:
+    sti
+    jmp .update
 
 halt_forever:
     cli                         ; No interrupts...
@@ -252,8 +285,9 @@ paging_init:
     ; Make the CPU's own tables read-only too. With one bug that writes to
     ; memory, someone could otherwise rewrite them and undo every protection
     ; here, or send the next exception to code of their own:
-    ;   - The GDT, IDT and TSS, filled in by exceptions_init, and the stack
-    ;     canary (all in the .ro_after_init section).
+    ;   - The GDT, IDT and TSS, filled in by exceptions_init and
+    ;     timer_init, and the stack canary (all in the .ro_after_init
+    ;     section).
     ;   - The page tables: boot.asm's three, and low_page_table.
     ; Nothing writes to them after this function. The new entries only take
     ; effect at the cr3 write below, so until then we can still change the PD.
@@ -443,8 +477,8 @@ no_nx_message_length equ $ - no_nx_message
 no_memory_message: db "ark os: not enough free memory for the app"
 no_memory_message_length equ $ - no_memory_message
 
-app_returned_message: db "ark os: the app's update returned"
-app_returned_message_length equ $ - app_returned_message
+loop_message: db "ark os: calling the app every millisecond"
+loop_message_length equ $ - loop_message
 
 ; Written once at boot, then made read-only by paging_init, like the tables
 ; in exceptions.asm. Then a bug can't overwrite the canary with a value it

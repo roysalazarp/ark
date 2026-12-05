@@ -141,7 +141,8 @@ start:
     ; ignore interrupts; the chip still raises them. Once the kernel turns
     ; interrupts on, the timer would fire at a slot where the CPU expects
     ; crash reports, and we'd crash. Masking every line (0xFF) on both chips
-    ; stops that. The kernel will use the newer APIC instead.
+    ; stops that. The kernel moves the timer to a free slot and turns it
+    ; back on (timer.asm).
     mov al, 0xFF
     out 0xA1, al                ; Second chip: mask all 8 lines.
     out 0x21, al                ; First chip: mask all 8 lines.

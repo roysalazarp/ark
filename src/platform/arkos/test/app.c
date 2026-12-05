@@ -1,10 +1,13 @@
 /*
- * A small app for testing the assembly kernel. It prints two lines, one
- * through each tier:
+ * A small app for testing the assembly kernel. On its first update it
+ * prints two lines, one through each tier:
  *
  *   1. The easy tier: the platform's log function, which most apps use.
  *   2. The hardware itself: the app writes to the serial port directly,
  *      with inline assembly, without asking the kernel.
+ *
+ * Then, since the kernel calls it every millisecond, it logs once a second
+ * using input->now_ms, to show the timer and the update loop work.
  *
  * Build and run it with:
  *   ./build_os.sh asm test run
@@ -49,12 +52,54 @@ static void serial_print_line(const char *text) {
     }
 }
 
-ARK_APP_UPDATE(ark_app_update) {
-    static const char message[] = "test app: hello through the platform";
+/* Lives in permanent memory: the app has no globals. */
+typedef struct {
+    unsigned long seconds;
+    unsigned long next_log_ms;
+} TestState;
 
-    (void)input;
+/* Logs "test app: <seconds> s". */
+static void log_seconds(ArkAppMemory *memory, unsigned long seconds) {
+    static const char prefix[] = "test app: ";
+    char line[40];
+    char digits[20];
+    size_t length = 0;
+    size_t digit_count = 0;
+    size_t i;
+
+    for (i = 0; i < sizeof(prefix) - 1; i++) {
+        line[length++] = prefix[i];
+    }
+    do {
+        digits[digit_count++] = (char)('0' + seconds % 10);
+        seconds /= 10;
+    } while (seconds > 0);
+    while (digit_count > 0) {
+        line[length++] = digits[--digit_count];
+    }
+    line[length++] = ' ';
+    line[length++] = 's';
+    memory->platform.log(line, length);
+}
+
+ARK_APP_UPDATE(ark_app_update) {
+    TestState *state = (TestState *)memory->permanent;
+
     (void)output;
 
-    memory->platform.log(message, sizeof(message) - 1);
-    serial_print_line("test app: hello straight to the serial port");
+    if (!memory->is_initialized) {
+        static const char message[] = "test app: hello through the platform";
+
+        memory->platform.log(message, sizeof(message) - 1);
+        serial_print_line("test app: hello straight to the serial port");
+        state->next_log_ms = input->now_ms + 1000;
+        memory->is_initialized = 1;
+        return;
+    }
+
+    if (input->now_ms >= state->next_log_ms) {
+        state->seconds++;
+        log_seconds(memory, state->seconds);
+        state->next_log_ms += 1000;
+    }
 }

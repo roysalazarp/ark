@@ -14,7 +14,9 @@
 ;        stack table). The CPU switches to it before running our handler,
 ;        so the handler still works when the fault happened because the
 ;        normal stack overflowed.
-;   IDT  One entry per exception: where its handler is, and to use IST1.
+;   IDT  One entry per signal number. It lives in idt.asm, because the
+;        timer and other devices use it too. Here we set entries 0-31:
+;        where each exception's handler is, and to use IST1.
 
 [bits 64]
 
@@ -23,6 +25,8 @@ extern serial_write_cstr
 extern serial_write_hex
 extern serial_newline
 extern stack_guard              ; In kernel.asm: the unmapped page below the stack.
+
+extern idt_set_gate             ; In idt.asm.
 
 global exceptions_init
 
@@ -35,9 +39,6 @@ TSS_IOMAP_BASE  equ 102         ; Offset of the I/O permission map...
 TSS_TYPE        equ 0x89        ; Present + "available 64-bit TSS".
 
 EXCEPTION_COUNT equ 32          ; Vectors 0-31 are the CPU's exceptions.
-IDT_ENTRIES     equ 256         ; The rest are for device interrupts, later.
-IDT_ENTRY_SIZE  equ 16
-INTERRUPT_GATE  equ 0x8E        ; Present, ring 0, interrupt gate.
 IST1            equ 1
 
 PAGE_FAULT      equ 14
@@ -46,8 +47,10 @@ EMERGENCY_STACK_SIZE equ 16 * 1024
 
 section .text
 
-; exceptions_init(): load our GDT, TSS and IDT.
+; exceptions_init(): load our GDT and TSS, and point IDT entries 0-31 at
+; the exception handlers. kernel.asm loads the IDT itself (idt_load).
 exceptions_init:
+    push rbx                    ; Callers expect rbx kept; we use it below.
 
     ; --- TSS ---
     ; IST1 = the top of the emergency stack (stacks grow down).
@@ -92,30 +95,18 @@ exceptions_init:
     mov ax, TSS_SELECTOR
     ltr ax                      ; Load the TSS: this turns on IST1.
 
-    ; --- IDT ---
-    ; Each 16-byte entry also has the handler's address split into pieces:
-    ;   bytes 0-1  address 0-15     byte  5     type (INTERRUPT_GATE)
-    ;   bytes 2-3  code selector    bytes 6-7   address 16-31
-    ;   byte  4    which IST stack  bytes 8-11  address 32-63
-    mov rsi, exception_handlers
-    mov rdi, idt
-    xor ecx, ecx
+    ; --- IDT entries ---
+    xor ebx, ebx                ; rbx = the exception's number. Kept across calls.
 .next_entry:
-    mov rax, [rsi + rcx * 8]    ; rax = this exception's handler.
-    mov [rdi], ax
-    mov word [rdi + 2], KERNEL_CODE_SELECTOR
-    mov byte [rdi + 4], IST1
-    mov byte [rdi + 5], INTERRUPT_GATE
-    shr rax, 16
-    mov [rdi + 6], ax
-    shr rax, 16
-    mov [rdi + 8], eax
-    add rdi, IDT_ENTRY_SIZE
-    inc ecx
-    cmp ecx, EXCEPTION_COUNT
+    mov rdi, rbx
+    mov rsi, [exception_handlers + rbx * 8]
+    mov edx, IST1
+    call idt_set_gate
+    inc ebx
+    cmp ebx, EXCEPTION_COUNT
     jb .next_entry
 
-    lidt [idt_pointer]
+    pop rbx
     ret
 
 ; --- Handlers ------------------------------------------------------------------
@@ -270,10 +261,11 @@ exception_name_29: db "29, VMM communication", 0
 exception_name_30: db "30, security exception", 0
 exception_name_31: db "31, reserved", 0
 
-; The three tables. exceptions_init fills them in, then paging_init (in
-; kernel.asm) makes these pages read-only. Otherwise a bug that lets someone
-; write to memory could point an IDT entry, or the emergency stack, at code
-; or data of their own. kernel.ld gives this section whole pages of its own.
+; The GDT and TSS (the IDT is in idt.asm, in the same section).
+; exceptions_init fills them in, then paging_init (in kernel.asm) makes
+; these pages read-only. Otherwise a bug that lets someone write to memory
+; could point an IDT entry, or the emergency stack, at code or data of
+; their own. kernel.ld gives this section whole pages of its own.
 ; The CPU itself writes to the GDT only to set an entry's "accessed" or
 ; "busy" flag when the entry is first used. Read-only, that write would
 ; fault, so every entry gets its flag before paging_init runs: the code
@@ -297,16 +289,9 @@ gdt_pointer:
     dw gdt.end - gdt - 1        ; Size of the table minus 1.
     dq gdt                      ; Its address.
 
-idt_pointer:
-    dw IDT_ENTRIES * IDT_ENTRY_SIZE - 1
-    dq idt
-
 ; times ... db 0, not resb: this section is stored in the file, like .data.
 align 16
 tss: times TSS_SIZE db 0
-
-align 16
-idt: times IDT_ENTRIES * IDT_ENTRY_SIZE db 0 ; Entries we don't fill stay 0: "not present".
 
 section .bss
 
