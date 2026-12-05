@@ -112,6 +112,35 @@ in its own folder, such as `compiler/`.
 
 Things to learn from: PL/360, HLA, MASM's `.if`/`.while`, C--, and QBE's IL.
 
+## Config and secrets (an idea, still investigating)
+
+This isn't decided yet. We don't know yet how we'll do it, or whether this
+is the right way. It's an idea.
+
+The app gets its settings, like the database's address and password,
+through `ArkConfig`. On Linux they come from an environment variable. Ark OS
+has nothing like that, so today the list is empty.
+
+Secrets shouldn't be compiled into the image. Anyone who gets a copy of the
+image, from a registry or a snapshot, could read them. Wiping them from
+memory after boot doesn't help, because the image file still has them. So
+the image stays the same everywhere and holds no secrets, and each machine
+gets its own settings when it starts.
+
+Where the kernel could read them from:
+
+- **A slot on the disk, after the image.** A disk is a row of 512-byte
+  sectors. When we install on a machine, we pad the image to a fixed size,
+  say 1 MiB, and put that machine's settings right after it. The kernel
+  reads those sectors at boot, like the boot sector reads the kernel. This
+  works anywhere we boot from a disk: QEMU, a USB stick, or an EBS volume on
+  AWS bare metal. Anyone who can read the disk can still read the settings.
+- **Later, the network.** Once Ark OS has one, it could ask at boot,
+  for example from AWS's metadata service, and nothing is stored on the disk.
+
+Either way the app sees the same `ArkConfig`. Only the kernel knows where
+it came from.
+
 ## Open questions
 
 - What's the first paying product, and who buys it?
