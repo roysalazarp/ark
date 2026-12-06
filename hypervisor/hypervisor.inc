@@ -65,7 +65,6 @@ G_PORT_61     equ 672   ; Byte: what it last wrote to port 0x61.
 G_SERIAL_LCR  equ 673   ; Byte: its serial port's line control register.
 G_LINE_LENGTH equ 674   ; 2 bytes: characters in G_LINE.
 G_PIT2_COUNT  equ 676   ; 2 bytes: channel 2's count.
-G_PIT0_MODE   equ 678   ; Byte: channel 0's mode: 0 = one alarm, 2 = every count.
 G_PIT2_DONE   equ 680   ; 8 bytes: the TSC when channel 2 has counted down.
 G_LINE        equ 688   ; LINE_SIZE bytes: what it printed since the last line.
 LINE_SIZE     equ 128
@@ -79,6 +78,9 @@ G_EPT         equ 864   ; Address of its EPT's top table.
 G_PIT0_COUNT  equ 872   ; 2 bytes: channel 0's count.
 G_PIT0_DONE   equ 880   ; 8 bytes: the TSC when its alarm goes off (-1 = none).
 GUEST_SIZE    equ 888   ; Must fit in a 4 KiB page.
+%if GUEST_SIZE > 4096
+  %error "a guest's struct must fit in its 4 KiB page"
+%endif
 
 STATE_STOPPED equ 0     ; Not running: never started, crashed or halted.
 STATE_RUNNING equ 1     ; Ready to run.
@@ -230,8 +232,6 @@ HOST_RIP             equ 0x6C16
 PIN_EXTERNAL_INTERRUPT_EXITING equ 1 << 0 ; A device interrupt during a guest exits.
 PROC_INTERRUPT_WINDOW_EXITING  equ 1 << 2 ; Exit once the guest can take an interrupt.
 PROC_HLT_EXITING               equ 1 << 7
-PROC_CR3_LOAD_EXITING          equ 1 << 15
-PROC_CR3_STORE_EXITING         equ 1 << 16
 PROC_UNCONDITIONAL_IO_EXITING  equ 1 << 24 ; Every in and out exits.
 PROC_SECONDARY_CONTROLS        equ 1 << 31
 PROC2_ENABLE_EPT               equ 1 << 1

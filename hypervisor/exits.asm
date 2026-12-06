@@ -6,9 +6,8 @@
 ;   serial port (COM1)  each guest's lines come out on ours, with
 ;                       "[guest N] " in front
 ;   PIC and PIT         its timer, once it has set them up as Ark's
-;                       timer.asm does: in mode 0 one alarm, when its
-;                       count runs out (to the next millisecond); in
-;                       mode 2 a tick every millisecond
+;                       timer.asm does: one alarm, when its count runs
+;                       out (to the next millisecond)
 ;   PIT channel 2       counts down in real time, for a kernel that
 ;                       measures the CPU's cycle counter itself (Ark's
 ;                       asks cpuid instead, see .cpuid)
@@ -451,15 +450,10 @@ port_write:
 .pit_command_0:
     mov byte [r15 + G_PIT0_BYTES], 0
     mov qword [r15 + G_PIT0_DONE], -1 ; A new mode stops the alarm.
-    mov eax, esi
-    shr eax, 1                  ; Bits 1-3: the mode.
-    and eax, 7
-    mov [r15 + G_PIT0_MODE], al
     ret
 .pit_channel_0:
-    ; Two bytes mean the timer is set. In mode 2 we don't use the count:
-    ; every such guest ticks once a millisecond, Ark's old rate. In mode 0
-    ; the count says when its one alarm goes off.
+    ; Two bytes set the alarm: the count says when it goes off. We act
+    ; out only mode 0 (one alarm), the one Ark's timer.asm uses.
     movzx eax, byte [r15 + G_PIT0_BYTES]
     cmp eax, 1
     ja .done
@@ -467,8 +461,6 @@ port_write:
     inc eax
     mov [r15 + G_PIT0_BYTES], al
     cmp eax, 2
-    jne .done
-    cmp byte [r15 + G_PIT0_MODE], 0
     jne .done
     movzx edi, word [r15 + G_PIT0_COUNT]
     call pit_deadline

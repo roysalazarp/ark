@@ -226,8 +226,7 @@ usage_report:
 
 ; deliver_ticks(): once per new tick of ours, give every guest whose timer
 ; is due a tick of its own, and wake those waiting for one. A guest's timer
-; is due when its one alarm (PIT mode 0) has gone off, or, in the old
-; every-count mode, on every tick.
+; is due when its one alarm (PIT mode 0) has gone off.
 deliver_ticks:
     mov rax, [timer_ticks]
     cmp rax, [delivered_ticks]
@@ -249,8 +248,6 @@ deliver_ticks:
     jne .next_guest
     test byte [rdx + G_PIC_MASK], 1
     jnz .next_guest
-    cmp byte [rdx + G_PIT0_MODE], 0
-    jne .tick
     rdtsc                       ; One alarm: has it gone off yet?
     shl rdx, 32                 ; (rdtsc writes rdx: load the guest again.)
     or rax, rdx
@@ -258,7 +255,6 @@ deliver_ticks:
     cmp rax, [rdx + G_PIT0_DONE]
     jb .next_guest
     mov qword [rdx + G_PIT0_DONE], -1 ; It goes off once.
-.tick:
     mov byte [rdx + G_TICK], 1
     mov byte [rdx + G_STATE], STATE_RUNNING
     jmp .next_guest
