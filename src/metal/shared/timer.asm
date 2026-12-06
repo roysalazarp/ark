@@ -21,7 +21,7 @@
 ;             ("IRQ 0"): the alarm. 1193 counts are about a millisecond, and
 ;             the count is 16 bits, so one alarm is at most about 54 ms
 ;             away. A longer sleep is several alarms in a row.
-;          2  Can count down once, and the kernel can read when it's done,
+;          2  Can count down once, and the program can read when it's done,
 ;             without interrupts. timer_init uses it to measure the TSC.
 ;   PIC  The interrupt controller. It passes channel 0's signal on to the
 ;        CPU as an interrupt with a number (a "vector"), which the CPU looks
@@ -90,7 +90,7 @@ TIMER_VECTOR equ IRQ_BASE + 0
 ; When a line's signal goes away before the CPU asks the first PIC which
 ; line it was, the PIC still has to answer, and it answers IRQ 7: a
 ; "spurious" interrupt that no device sent. It can come even though IRQ 7
-; is masked. With no IDT entry the CPU would fault and the kernel would
+; is masked. With no IDT entry the CPU would fault and the program would
 ; halt, so it gets a handler that does nothing.
 SPURIOUS_VECTOR equ IRQ_BASE + 7
 
@@ -115,7 +115,7 @@ section .text
 ; timer_init(): measure the TSC, and set up the PIC, the PIT, and the IDT
 ; entry for the timer. Must run after exceptions_init and before
 ; paging_init, which makes the IDT read-only. Interrupts stay off (cli)
-; until the kernel runs sti.
+; until the program runs sti.
 timer_init:
     push rbx                    ; Callers expect rbx kept; cpuid and we use it.
 
@@ -302,7 +302,7 @@ spurious_interrupt:
 
 section .rodata
 
-not_invariant_message: db "ark os: the CPU's cycle counter may change speed, so the time may drift"
+not_invariant_message: db "arkos: the CPU's cycle counter may change speed, so the time may drift"
 not_invariant_message_length equ $ - not_invariant_message
 
 section .bss

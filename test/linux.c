@@ -1,6 +1,6 @@
 /*
  * Linux platform layer, kept for testing: it runs the app on Linux, and it
- * shows what a platform layer has to do. Ark's own platform is Ark OS
+ * shows what a platform layer has to do. Ark's own platform is Arkos
  * (src/metal/arkos/).
  *
  * Owns main(), memory, sockets and the epoll loop. Loads the app

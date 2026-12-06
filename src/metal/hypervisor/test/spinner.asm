@@ -4,7 +4,7 @@
 ; other guests keep their turns.
 ;
 ; A raw image, loaded at 0x10000 and started in 64-bit mode, like an Ark
-; kernel. By default it asks for no app memory (so 2 MiB in all) and 10% of
+; program. By default it asks for no app memory (so 2 MiB in all) and 10% of
 ; a core: all it should get. To test other sizes, build it with
 ;   nasm -D CPU_PERCENT=100 -D PERMANENT_MIB=500 -D TRANSIENT_MIB=0 ...
 
@@ -26,7 +26,7 @@ COM1 equ 0x3F8
 start:
     jmp short main              ; Over the header.
 
-; The Ark image header, as Ark OS's main.asm has it: 8 bytes in, "ARKIMAGE" and
+; The Ark image header, as Arkos's main.asm has it: 8 bytes in, "ARKIMAGE" and
 ; the address of what we ask for (an ArkAppResources: permanent and
 ; transient memory in bytes, then the CPU percent).
     times 8 - ($ - start) db 0

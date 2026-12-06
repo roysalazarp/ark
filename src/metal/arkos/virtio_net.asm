@@ -6,7 +6,7 @@
 ; receives whole Ethernet frames, nothing above that, and polls: the card
 ; never interrupts us.
 ;
-; How it works. The card and the kernel share some of our memory:
+; How it works. The card and Arkos share some of our memory:
 ;   - Buffers: where frames are. Ours: 16 to receive into, 16 to send from.
 ;   - Two queues ("virtqueues"): receive (0) and transmit (1). Each has:
 ;       descriptors  a table: "buffer i is at this address, this long"

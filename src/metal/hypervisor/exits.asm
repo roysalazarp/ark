@@ -2,13 +2,13 @@
 ;
 ; A guest can run any code, but every in and out instruction exits (the
 ; guest never touches a real device), and so do hlt, cpuid, rdmsr and wrmsr.
-; We act out just the devices an Ark kernel uses:
+; We act out just the devices Arkos uses:
 ;   serial port (COM1)  each guest's lines come out on ours, with
 ;                       "[guest N] " in front
 ;   PIC and PIT         its timer, once it has set them up as Ark's
 ;                       timer.asm does: one alarm, when its count runs
 ;                       out (to the next millisecond)
-;   PIT channel 2       counts down in real time, for a kernel that
+;   PIT channel 2       counts down in real time, for a program that
 ;                       measures the CPU's cycle counter itself (Ark's
 ;                       asks cpuid instead, see .cpuid)
 ;   PCI                 an empty bus: no devices
@@ -137,7 +137,7 @@ handle_exit:
 ; Ours answers two, as VMware and KVM do:
 ;   0x40000000  the highest such leaf, and our name, "ArkArkArkArk"
 ;   0x40000010  the CPU's cycle counter (TSC) speed in kHz: cycles per ms
-; With it, a guest's kernel needn't measure the cycle counter itself. It
+; With it, Arkos in a guest needn't measure the cycle counter itself. It
 ; can't measure it well here anyway: it times the PIT's countdown, and if
 ; its turn ends before the countdown does, it only notices on its next
 ; turn, so the count looks longer than it was.

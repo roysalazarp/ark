@@ -16,8 +16,8 @@
 ; The same measurements are kept in all, for billing: every REPORT_MS we
 ; print how much CPU time and how many exits each guest has used so far.
 ;
-; Each guest also gets its own timer interrupts, as its kernel asked its
-; (acted out) PIC and PIT for: an Ark kernel sets one alarm before it
+; Each guest also gets its own timer interrupts, as its program asked its
+; (acted out) PIC and PIT for: Arkos sets one alarm before it
 ; sleeps, for when its app next needs to run. We "inject" the interrupt on
 ; the next entry, once the guest has interrupts on. Until then a sleeping
 ; guest isn't entered at all, so it costs nothing.

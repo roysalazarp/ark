@@ -1,28 +1,28 @@
-; The Ark hypervisor: runs many Ark OS machines ("guests") on one computer.
+; The Ark hypervisor: runs many Arkos machines ("guests") on one computer.
 ;
 ; Each guest is a customer's Ark image. It runs any code it likes, at full
 ; speed, but in its own memory: VT-x's EPT (vmx.asm) maps only its pages, so
 ; it can't see another guest's memory, or ours. It can't touch real devices
-; either: every I/O port exits, and we act out the few an Ark kernel needs
+; either: every I/O port exits, and we act out the few Arkos needs
 ; (exits.asm).
 ;
 ; Like a cloud machine, each guest has a size, which its app chose with
 ; ARK_APP_RESOURCES (include/ark/platform.h): its memory, and its share of a
-; CPU core in whole percents (1 to 100). Its kernel image carries that in a header. We start guests while
+; CPU core in whole percents (1 to 100). Its image carries that in a header. We launch guests while
 ; the machine has room for what they ask: memory.asm hands out the RAM, and
 ; the shares may add up to one core. The scheduler (scheduler.asm) holds
 ; each guest to its share, and counts what each one uses.
 ;
-; It boots like Ark OS: the same boot sector (boot.asm) loads it at 0x10000
-; and jumps here in 64-bit mode. It reuses Ark OS's serial port, exception
-; handlers, IDT and timer (src/metal/shared/, shared with Ark OS).
+; It boots like Arkos: the same boot sector (boot.asm) loads it at 0x10000
+; and jumps here in 64-bit mode. It reuses Arkos's serial port, exception
+; handlers, IDT and timer (src/metal/shared/, shared with Arkos).
 ;
 ; For now:
 ;   - the guests' images are built in (guests.asm), not loaded from a disk
 ;     or the network
 ;   - only the first CPU core runs, and runs every guest
 ;   - guests get no network card: their PCI bus is empty
-;   - our own memory isn't protected from ourselves the way Ark OS's
+;   - our own memory isn't protected from ourselves the way Arkos's
 ;     paging_init does it; only the guests are kept out of it
 
 [bits 64]
@@ -48,8 +48,8 @@ extern schedule                 ; In scheduler.asm.
 extern current_index
 extern guest_images             ; In guests.asm.
 extern guest_image_count
-extern kernel_bss_start         ; Set by kernel.ld.
-extern kernel_bss_end
+extern program_bss_start         ; Set by program.ld.
+extern program_bss_end
 
 global start
 global stack_guard              ; For exceptions.asm.
@@ -63,10 +63,10 @@ STACK_SIZE equ 64 * 1024
 section .text.start progbits alloc exec nowrite align=16
 
 start:
-    ; Zero the BSS and move to our stack, as Ark OS does.
+    ; Zero the BSS and move to our stack, as Arkos does.
     cld
-    mov rdi, kernel_bss_start
-    mov rcx, kernel_bss_end
+    mov rdi, program_bss_start
+    mov rcx, program_bss_end
     sub rcx, rdi
     xor eax, eax
     rep stosb
@@ -77,7 +77,7 @@ start:
     mov rsi, hello_message_length
     call platform_log
 
-    ; Our exception handlers and timer, from Ark OS. Interrupts stay off
+    ; Our exception handlers and timer, from Arkos. Interrupts stay off
     ; (cli): the timer only comes in through VM exits and the scheduler.
     call exceptions_init
     call timer_init
@@ -99,30 +99,30 @@ start:
     jz halt_forever
     call memory_init
 
-    ; --- Start every guest that fits ---
-    ; guests.asm lists each image with how many copies to start.
+    ; --- Launch every guest that fits ---
+    ; guests.asm lists each image with how many copies to launch.
     mov qword [cpu_left], CORE_PERCENT
     xor r12d, r12d              ; r12 = the image's index in the list.
 .next_image:
     cmp r12, [guest_image_count]
-    jae .all_started
+    jae .all_launched
     imul rax, r12, 24           ; 24 bytes per image: address, length, copies.
     lea r13, [guest_images + rax]
-    mov r14, [r13 + 16]         ; r14 = copies left to start.
+    mov r14, [r13 + 16]         ; r14 = copies left to launch.
 .next_copy:
     test r14, r14
     jz .image_done
     mov rdi, [r13]
     mov rsi, [r13 + 8]
     lea rdx, [r12 + 1]
-    call start_guest
+    call launch_guest
     dec r14
     jmp .next_copy
 .image_done:
     inc r12
     jmp .next_image
 
-.all_started:
+.all_launched:
     cmp qword [guest_count], 0
     jne .run
     mov rdi, no_guests_message
@@ -148,10 +148,10 @@ halt_forever:
 
 section .text
 
-; start_guest(rdi = image, rsi = its length, rdx = its number in guests.asm):
-; read what the image asks for, and start it as a guest if that fits in
+; launch_guest(rdi = image, rsi = its length, rdx = its number in guests.asm):
+; read what the image asks for, and launch it as a guest if that fits in
 ; what's left. If not, say why and skip it.
-start_guest:
+launch_guest:
     push rbx
     push r12
     push r13
@@ -170,7 +170,7 @@ start_guest:
     cmp [r12 + IMAGE_MAGIC_OFFSET], rax
     jne .no_header
     mov rax, [r12 + IMAGE_RESOURCES_OFFSET]
-    sub rax, GUEST_KERNEL       ; Loaded address -> offset in the image.
+    sub rax, GUEST_PROGRAM_ADDRESS       ; Loaded address -> offset in the image.
     jb .no_header
     cmp rax, r13
     jae .no_header
@@ -178,10 +178,10 @@ start_guest:
     cmp rdx, r13
     ja .no_header
     lea r14, [r12 + rax]        ; r14 = what it asks for.
-    cmp r13, GUEST_KERNEL_LIMIT
+    cmp r13, GUEST_PROGRAM_LIMIT
     ja .too_big
 
-    ; --- Its memory: what the app asked for, plus 1 MiB for its kernel ---
+    ; --- Its memory: what the app asked for, plus 1 MiB for its program ---
     mov rax, [r14 + ARK_APP_RESOURCES_PERMANENT]
     mov rcx, [r14 + ARK_APP_RESOURCES_TRANSIENT]
     mov rdx, GUEST_MEMORY_LIMIT
@@ -190,7 +190,7 @@ start_guest:
     cmp rcx, rdx
     ja .too_much_memory
     add rax, rcx
-    add rax, GUEST_KERNEL_RESERVE + LARGE_PAGE - 1
+    add rax, GUEST_PROGRAM_RESERVE + LARGE_PAGE - 1
     and rax, ~(LARGE_PAGE - 1)  ; Whole 2 MiB pages.
     cmp rax, rdx
     ja .too_much_memory
@@ -215,7 +215,7 @@ start_guest:
     cmp rax, rcx
     jb .no_memory
 
-    ; --- Start it ---
+    ; --- Launch it ---
     call alloc_page             ; Its struct.
     mov rbx, rax
     mov rax, [r14 + ARK_APP_RESOURCES_CPU_PERCENT]
@@ -341,7 +341,7 @@ start_guest:
     ret
 
 ; refuse(rdi = why, rsi = its length; rbp = image number): prints
-; "hypervisor: not starting image K: why", without ending the line.
+; "hypervisor: not launching image K: why", without ending the line.
 refuse:
     push rdi
     push rsi
@@ -396,13 +396,13 @@ percent_message: db "% of a CPU core"
 percent_message_length equ $ - percent_message
 running_message: db "hypervisor: running the guests, each in turn, each held to its share"
 running_message_length equ $ - running_message
-refuse_message: db "hypervisor: not starting image "
+refuse_message: db "hypervisor: not launching image "
 refuse_message_length equ $ - refuse_message
 colon_message: db ": "
 colon_message_length equ $ - colon_message
 no_header_message: db "it has no Ark image header (ARK_APP_RESOURCES)"
 no_header_message_length equ $ - no_header_message
-too_big_message: db "its kernel is too big to load"
+too_big_message: db "its program is too big to load"
 too_big_message_length equ $ - too_big_message
 too_much_memory_message: db "it asks for more than 1 GiB of memory"
 too_much_memory_message_length equ $ - too_much_memory_message

@@ -15,9 +15,9 @@
 ;         guest's EPT maps only its own pages, so it can't reach another
 ;         guest's memory, or ours: those addresses don't exist for it.
 ;
-; Each guest starts as if boot.asm had just jumped to its kernel: in 64-bit
+; Each guest starts as if boot.asm had just jumped to its program: in 64-bit
 ; mode at 0x10000, with the same page tables and memory map in its memory.
-; So an unchanged Ark kernel runs as a guest.
+; So an unchanged Arkos runs as a guest.
 
 [bits 64]
 
@@ -63,7 +63,7 @@ GUEST_EFER_START equ (1 << 10) | (1 << 8)                       ; LMA, LME
 CR4_VMXE        equ 1 << 13
 
 ; The guest's GDT: null, 64-bit code (0x08), data (0x10, unused but there
-; for code that wants one), and a TSS (0x18, 16 bytes). Its kernel loads a
+; for code that wants one), and a TSS (0x18, 16 bytes). Its program loads a
 ; GDT of its own soon after.
 GUEST_CODE_SELECTOR equ 0x08
 GUEST_DATA_SELECTOR equ 0x10
@@ -261,10 +261,10 @@ read_msr:
     or rax, rdx
     ret
 
-; guest_create(rdi = guest struct, rsi = kernel image, rdx = its length,
+; guest_create(rdi = guest struct, rsi = image, rdx = its length,
 ; rcx = its memory size (whole 2 MiB pages, at most GUEST_MEMORY_LIMIT),
 ; r8 = its number, 1 and up) -> rax: 1, or 0 if memory ran out. Prepares a
-; guest to run, as if boot.asm had just started its kernel. Its struct must
+; guest to run, as if boot.asm had just started its program. Its struct must
 ; be zeros. The image must fit below GUEST_LOW_RAM_END (main.asm checks).
 guest_create:
     push rbx
@@ -329,11 +329,11 @@ guest_create:
     dec r14
     jnz .next_page
 
-    ; --- The kernel, where boot.asm would have loaded it ---
+    ; --- The program, where boot.asm would have loaded it ---
     mov r14, [rbx + G_MEMORY]   ; r14 = its first page, guest-physical 0.
-    cmp r13, GUEST_KERNEL_LIMIT
+    cmp r13, GUEST_PROGRAM_LIMIT
     ja .no_memory
-    lea rdi, [r14 + GUEST_KERNEL]
+    lea rdi, [r14 + GUEST_PROGRAM_ADDRESS]
     mov rsi, r12
     mov rcx, r13
     rep movsb
@@ -443,7 +443,7 @@ guest_create:
     VMWRITE GUEST_DR7, 0x400            ; Its value at power on.
 
     ; Segments. The data segments are empty (selector 0), as boot.asm
-    ; leaves them: 64-bit code doesn't use them, and Ark's kernel loads a
+    ; leaves them: 64-bit code doesn't use them, and Arkos loads a
     ; GDT whose entry 0x10 is its TSS, so a stack segment of 0x10 would
     ; fault on its first iretq.
     VMWRITE GUEST_CS_SELECTOR, GUEST_CODE_SELECTOR
@@ -480,10 +480,10 @@ guest_create:
     VMWRITE GUEST_GDTR_BASE, GUEST_GDT
     VMWRITE GUEST_GDTR_LIMIT, GUEST_GDT_LIMIT
     VMWRITE GUEST_IDTR_BASE, 0          ; No IDT yet: interrupts stay off
-    VMWRITE GUEST_IDTR_LIMIT, 0         ; until its kernel makes one.
+    VMWRITE GUEST_IDTR_LIMIT, 0         ; until its program makes one.
 
     ; Where it starts, with interrupts off, like boot.asm's jump.
-    VMWRITE GUEST_RIP, GUEST_KERNEL
+    VMWRITE GUEST_RIP, GUEST_PROGRAM_ADDRESS
     VMWRITE GUEST_RSP, GUEST_STACK
     VMWRITE GUEST_RFLAGS, 2             ; Bit 1 is always 1.
     VMWRITE GUEST_INTERRUPTIBILITY, 0

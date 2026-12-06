@@ -8,12 +8,12 @@
             "group": "build"
         },
         {
-            // Builds Ark OS and starts QEMU paused, waiting for the debugger.
-            // It keeps running in the background; "Debug Ark OS" connects to
+            // Builds Arkos and starts QEMU paused, waiting for the debugger.
+            // It keeps running in the background; "Debug Arkos" connects to
             // it. Its build starts by generating platform.inc.
             "label": "arkos: start qemu for debugging",
             "type": "shell",
-            "command": "${workspaceFolder}/build_os.sh debug",
+            "command": "${workspaceFolder}/build_arkos.sh debug",
             "isBackground": true,
             "problemMatcher": {
                 "pattern": { "regexp": "^__never_matches__$" },
@@ -29,7 +29,7 @@
             // real one.
             "label": "arkos: start qemu for debugging (test app)",
             "type": "shell",
-            "command": "${workspaceFolder}/build_os.sh test debug",
+            "command": "${workspaceFolder}/build_arkos.sh test debug",
             "isBackground": true,
             "problemMatcher": {
                 "pattern": { "regexp": "^__never_matches__$" },

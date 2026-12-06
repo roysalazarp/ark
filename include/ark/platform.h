@@ -150,11 +150,11 @@ typedef ARK_APP_UPDATE(ArkAppUpdate);
  * or a CPU share outside 1-100, stops the build (the typedef below),
  * instead of quietly becoming 0.
  *
- * Ark OS gives the app exactly this much permanent and transient memory.
- * The Ark hypervisor reads it from the kernel image before starting it as
- * a guest: it reserves the memory (plus 1 MiB for the kernel) and lets the
+ * Arkos gives the app exactly this much permanent and transient memory.
+ * The Ark hypervisor reads it from the image before launching it as
+ * a guest: it reserves the memory (plus 1 MiB for Arkos) and lets the
  * guest use at most that share of one CPU core. A guest that doesn't fit
- * in what's left isn't started.
+ * in what's left isn't launched.
  */
 typedef struct {
     unsigned long permanent_memory_size; /* Bytes. */

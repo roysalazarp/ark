@@ -1,4 +1,4 @@
-; The Ark OS kernel: where it starts (start), and its update loop.
+; Arkos: where it starts (start), and its update loop.
 ;
 ; The boot sector loads this at 0x10000, already in 64-bit mode, and calls
 ; start. The app (app.c and the modules) is linked into the same file,
@@ -29,7 +29,7 @@
 
 [bits 64]
 
-; The app's structs as offsets and sizes. build_os.sh generates this file
+; The app's structs as offsets and sizes. build_arkos.sh generates this file
 ; from include/ark/platform.h (see generate/platform_inc.c).
 %include "platform.inc"
 
@@ -46,7 +46,7 @@ E820_EXTRA         equ 20
 E820_FREE          equ 1        ; Type: free RAM.
 
 MIB equ 1024 * 1024
-LOW_MEMORY_END        equ 1 * MIB    ; Below: BIOS leftovers and the kernel.
+LOW_MEMORY_END        equ 1 * MIB    ; Below: BIOS leftovers and Arkos.
 MAPPED_MEMORY_END     equ 1024 * MIB ; boot.asm's page tables stop here.
 
 ; Paging. Must match boot.asm.
@@ -89,24 +89,24 @@ extern platform_log
 extern virtio_net_init          ; In virtio_net.asm.
 
 global stack_guard              ; For exceptions.asm, to spot a stack overflow.
-extern kernel_bss_start         ; Set by kernel.ld.
-extern kernel_bss_end
-extern kernel_text_start        ; Also set by kernel.ld, all on page boundaries.
-extern kernel_text_end
-extern kernel_rodata_start
-extern kernel_rodata_end
-extern kernel_ro_after_init_start
-extern kernel_ro_after_init_end
+extern program_bss_start         ; Set by program.ld.
+extern program_bss_end
+extern program_text_start        ; Also set by program.ld, all on page boundaries.
+extern program_text_end
+extern program_rodata_start
+extern program_rodata_end
+extern program_ro_after_init_start
+extern program_ro_after_init_end
 
-; kernel.ld puts .text.start first, at 0x10000, where the boot sector jumps.
+; program.ld puts .text.start first, at 0x10000, where the boot sector jumps.
 section .text.start progbits alloc exec nowrite align=16
 
 global start
 start:
-    jmp short kernel_body       ; Over the header: it's data, not code.
+    jmp short main       ; Over the header: it's data, not code.
 
 ; The image header, at a fixed place: 8 bytes into the image. The Ark
-; hypervisor reads it before it starts this kernel as a guest, to know how
+; hypervisor reads it before it starts Arkos as a guest, to know how
 ; much memory and CPU the app asked for. The address of ark_app_resources
 ; is where it is once loaded at 0x10000; the hypervisor subtracts 0x10000
 ; to find it in the image. Must match src/metal/hypervisor/hypervisor.inc.
@@ -115,7 +115,7 @@ image_header:
     db "ARKIMAGE"               ; Says: this is an Ark image with a header.
     dq ark_app_resources
 
-kernel_body:
+main:
 
 ; --- 1. BSS and stack ---------------------------------------------------------
 
@@ -123,8 +123,8 @@ kernel_body:
     ; as zero, like our stack and the app's structs. Zero that memory now.
     ; rep stosb: store al at [rdi], rcx times.
     cld
-    mov rdi, kernel_bss_start
-    mov rcx, kernel_bss_end
+    mov rdi, program_bss_start
+    mov rcx, program_bss_end
     sub rcx, rdi
     xor eax, eax
     rep stosb
@@ -154,7 +154,7 @@ kernel_body:
 ; --- 4. Network card -------------------------------------------------------------
 
     ; After paging_init, which maps the device window where the card's
-    ; registers are. It says on the serial port what it found. Ark OS runs
+    ; registers are. It says on the serial port what it found. Arkos runs
     ; without a card too.
     call virtio_net_init
 
@@ -167,7 +167,7 @@ kernel_body:
     or rax, 1 << 1              ; CR0.MP on: needed for the FPU's wait instruction.
     mov cr0, rax
     mov rax, cr4
-    or rax, (1 << 9) | (1 << 10); CR4.OSFXSR + OSXMMEXCPT: the kernel handles SSE.
+    or rax, (1 << 9) | (1 << 10); CR4.OSFXSR + OSXMMEXCPT: Arkos handles SSE.
     mov cr4, rax
     fninit                      ; Put the FPU in its standard starting state.
 
@@ -347,14 +347,14 @@ paging_init:
     mov qword [low_page_table + rax * 8], 0
 
     ; Make the code and the constants read-only, and let only the code run.
-    ; kernel.ld starts and ends both sections on page boundaries, so these
+    ; program.ld starts and ends both sections on page boundaries, so these
     ; pages hold nothing else.
-    mov rdi, kernel_text_start
-    mov rsi, kernel_text_end
+    mov rdi, program_text_start
+    mov rsi, program_text_end
     mov rdx, PAGE_WRITABLE | PAGE_NO_EXECUTE
     call clear_page_bits
-    mov rdi, kernel_rodata_start
-    mov rsi, kernel_rodata_end
+    mov rdi, program_rodata_start
+    mov rsi, program_rodata_end
     mov rdx, PAGE_WRITABLE
     call clear_page_bits
 
@@ -368,8 +368,8 @@ paging_init:
 ;     device_page_table.
     ; Nothing writes to them after this function. The new entries only take
     ; effect at the cr3 write below, so until then we can still change the PD.
-    mov rdi, kernel_ro_after_init_start
-    mov rsi, kernel_ro_after_init_end
+    mov rdi, program_ro_after_init_start
+    mov rsi, program_ro_after_init_end
     mov rdx, PAGE_WRITABLE
     call clear_page_bits
     mov rdi, BOOT_TABLES_START
@@ -422,7 +422,7 @@ paging_init:
     mov rax, cr3
     mov cr3, rax
 
-    ; CR0.WP (write protect): without it the kernel ignores PAGE_WRITABLE
+    ; CR0.WP (write protect): without it Arkos ignores PAGE_WRITABLE
     ; and may write anywhere; only user programs would be stopped.
     mov rax, cr0
     or rax, 1 << 16
@@ -453,7 +453,7 @@ clear_page_bits:
 
 ; --- Stack canary ---------------------------------------------------------------
 
-; The app is built with -fstack-protector-strong (see build_os.sh). A C
+; The app is built with -fstack-protector-strong (see build_arkos.sh). A C
 ; function with an array on the stack then starts by copying
 ; __stack_chk_guard next to its return address (the "canary"), and checks
 ; the copy before it returns. A buffer that overflows toward the return
@@ -518,7 +518,7 @@ __stack_chk_fail:
 ; of free RAM, or 0 if no piece of the memory map is big enough.
 ;
 ; Only memory between LOW_MEMORY_END and MAPPED_MEMORY_END counts. Below
-; 1 MiB is small and full of BIOS leftovers, the kernel and the page tables.
+; 1 MiB is small and full of BIOS leftovers, Arkos and the page tables.
 ; Above 1 GiB isn't in the page tables yet: touching it would crash.
 find_app_memory:
     movzx ecx, word [MEMORY_MAP_ADDRESS] ; rcx = entries left to look at.
@@ -560,22 +560,22 @@ find_app_memory:
 
 section .rodata
 
-hello_message: db "ark os: hello"
+hello_message: db "arkos: hello"
 hello_message_length equ $ - hello_message
 
-weak_canary_message: db "ark os: no rdrand, so the stack canary comes from the clock and could be guessed"
+weak_canary_message: db "arkos: no rdrand, so the stack canary comes from the clock and could be guessed"
 weak_canary_message_length equ $ - weak_canary_message
 
-stack_smashed_message: db "ark os: stack buffer overflow detected (stack canary changed)"
+stack_smashed_message: db "arkos: stack buffer overflow detected (stack canary changed)"
 stack_smashed_message_length equ $ - stack_smashed_message
 
-no_nx_message: db "ark os: this CPU can't mark memory as not executable (NX)"
+no_nx_message: db "arkos: this CPU can't mark memory as not executable (NX)"
 no_nx_message_length equ $ - no_nx_message
 
-no_memory_message: db "ark os: not enough free memory for the app"
+no_memory_message: db "arkos: not enough free memory for the app"
 no_memory_message_length equ $ - no_memory_message
 
-loop_message: db "ark os: calling the app, and sleeping in between"
+loop_message: db "arkos: calling the app, and sleeping in between"
 loop_message_length equ $ - loop_message
 
 ; Written once at boot, then made read-only by paging_init, like the tables

@@ -6,7 +6,7 @@ decision changes.
 ## Goal
 
 A cloud where the customer's program is the whole machine: no Linux, no
-containers. The program and the kernel boot as one image, so each machine is
+containers. The program and Arkos boot as one image, so each machine is
 small, boots in milliseconds, has a tiny attack surface, and many fit on one
 host.
 
@@ -21,10 +21,10 @@ It's a 10-15 year project, in stages:
 One program per machine. There are no processes, threads, `fork` or POSIX.
 
 The app is what `src/app/app.c` is today: freestanding C89 with no libc. The
-kernel calls it through `include/ark/platform.h` (`ark_app_update`). Ark's
+Arkos calls it through `include/ark/platform.h` (`ark_app_update`). Ark's
 modules (`http`, `postgres`, `upstream`, `memory`, `text`) are the SDK.
 
-The kernel gives the app its memory, and the app never allocates.
+Arkos gives the app its memory, and the app never allocates.
 
 The app doesn't link to the platform's functions. The platform hands them
 over as a table of function pointers, `ArkPlatformApi` (today only `log`),
@@ -32,7 +32,7 @@ inside `ArkAppMemory`, the struct it passes on every update. We do it this
 way because that's how Handmade Hero does it. What it gets us:
 
 - **The same app on every platform.** Linux puts its own `log` in the table,
-  and Ark OS puts in one that writes to the serial port.
+  and Arkos puts in one that writes to the serial port.
 - **Hot reload.** The app links to nothing in the platform, so the Linux
   server can swap it while running. A freshly loaded app has empty globals,
   but it gets the table again on its next update.
@@ -47,19 +47,19 @@ platform means the app takes over that part, and the platform can't help with
 it.
 
 Multicore comes later, still without threads: either one copy of the app per
-core, sharing nothing, or the kernel handing handlers out to cores. An app
+core, sharing nothing, or Arkos handing handlers out to cores. An app
 that wants something else can start and run the other cores itself.
 
 ## Build
 
-The app and the kernel are linked into one image. The kernel doesn't load
-the app at boot. `./build_os.sh` does it in three steps:
+The app and Arkos are linked into one image. Arkos doesn't load
+the app at boot. `./build_arkos.sh` does it in three steps:
 
 1. Compile the app (every `.c` file in `src/` outside `src/metal/`) and
    bundle it into a static library, `debug/arkos/app.a`. This is the
-   program a customer writes; it knows nothing about the kernel.
-2. Assemble the kernel.
-3. Link the kernel and `app.a` into `kernel.elf`.
+   program a customer writes; it knows nothing about Arkos.
+2. Assemble Arkos.
+3. Link Arkos and `app.a` into `arkos.elf`.
 
 Calling something Ark doesn't have, like `fork` or `printf`, fails at compile
 or link time, on purpose.
@@ -80,7 +80,7 @@ than being fast.
 
 x86-64 first, ARM later.
 
-Today Ark OS boots through the BIOS in QEMU. For the cloud it needs:
+Today Arkos boots through the BIOS in QEMU. For the cloud it needs:
 
 - a network driver and TCP/IP
 - virtio-net and virtio-block
@@ -118,7 +118,7 @@ This isn't decided yet. We don't know yet how we'll do it, or whether this
 is the right way. It's an idea.
 
 The app gets its settings, like the database's address and password,
-through `ArkConfig`. On Linux they come from an environment variable. Ark OS
+through `ArkConfig`. On Linux they come from an environment variable. Arkos
 has nothing like that, so today the list is empty.
 
 Secrets shouldn't be compiled into the image. Anyone who gets a copy of the
@@ -127,18 +127,18 @@ memory after boot doesn't help, because the image file still has them. So
 the image stays the same everywhere and holds no secrets, and each machine
 gets its own settings when it starts.
 
-Where the kernel could read them from:
+Where Arkos could read them from:
 
 - **A slot on the disk, after the image.** A disk is a row of 512-byte
   sectors. When we install on a machine, we pad the image to a fixed size,
-  say 1 MiB, and put that machine's settings right after it. The kernel
-  reads those sectors at boot, like the boot sector reads the kernel. This
+  say 1 MiB, and put that machine's settings right after it. Arkos
+  reads those sectors at boot, like the boot sector reads Arkos. This
   works anywhere we boot from a disk: QEMU, a USB stick, or an EBS volume on
   AWS bare metal. Anyone who can read the disk can still read the settings.
-- **Later, the network.** Once Ark OS has one, it could ask at boot,
+- **Later, the network.** Once Arkos has one, it could ask at boot,
   for example from AWS's metadata service, and nothing is stored on the disk.
 
-Either way the app sees the same `ArkConfig`. Only the kernel knows where
+Either way the app sees the same `ArkConfig`. Only Arkos knows where
 it came from.
 
 ## Guest sizes
@@ -154,15 +154,15 @@ It's like picking a cloud machine size: fixed, chosen up front, and
 reserved whether the app uses it or not. That's how EC2 instance types
 work, and it keeps one customer from squeezing another.
 
-Ark OS gives the app exactly that memory. The kernel image carries the
+Arkos gives the app exactly that memory. The image carries the
 request in a small header, so the Ark hypervisor can read it before it
-starts the image. It starts guests while the machine has room: memory for
-each (plus 1 MiB for its kernel), and CPU shares that add up to at most
-one core. A guest that doesn't fit isn't started. A guest may run its share
+launches the image. It launches guests while the machine has room:
+memory for each (plus 1 MiB for Arkos), and CPU shares that add up to at
+most one core. A guest that doesn't fit isn't launched. A guest may run its share
 and no more: 25 percent means 25 ms in every 100 ms.
 
 An idle guest costs almost nothing. Each update, the app says when it
-next needs to run (`ArkOutput.wake_at_ms`), and the kernel sleeps until
+next needs to run (`ArkOutput.wake_at_ms`), and Arkos sleeps until
 then with a one-shot timer. Under the hypervisor a sleeping guest isn't
 run at all, so its share goes to the others. The test app, which logs
 once a second, makes about 100 VM exits a second; waking every

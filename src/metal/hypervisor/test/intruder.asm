@@ -5,7 +5,7 @@
 ; it says so: the wall has a hole.
 ;
 ; A raw image, loaded at 0x10000 and started in 64-bit mode, like an Ark
-; kernel. No app memory (so 2 MiB in all), 5% of a core.
+; program. No app memory (so 2 MiB in all), 5% of a core.
 
 [bits 64]
 [org 0x10000]
@@ -16,7 +16,7 @@ OUTSIDE equ 512 * 1024 * 1024
 start:
     jmp short main              ; Over the header.
 
-; The Ark image header, as Ark OS's main.asm has it: 8 bytes in, "ARKIMAGE" and
+; The Ark image header, as Arkos's main.asm has it: 8 bytes in, "ARKIMAGE" and
 ; the address of what we ask for (an ArkAppResources: permanent and
 ; transient memory in bytes, then the CPU percent).
     times 8 - ($ - start) db 0

@@ -1,23 +1,23 @@
 /*
- * A small app for testing the assembly kernel. On its first update it
+ * A small app for testing Arkos. On its first update it
  * prints two lines, one through each tier:
  *
  *   1. The easy tier: the platform's log function, which most apps use.
  *   2. The hardware itself: the app writes to the serial port directly,
- *      with inline assembly, without asking the kernel.
+ *      with inline assembly, without asking Arkos.
  *
  * Then it logs once a second using input->now_ms, to show the timer and
  * the update loop work. In between it asks to sleep until the next line
- * (output->wake_at_ms), so the kernel calls it about once a second, not
+ * (output->wake_at_ms), so Arkos calls it about once a second, not
  * every millisecond.
  *
  * Build and run it with:
- *   ./build_os.sh test run
+ *   ./build_arkos.sh test run
  */
 
 #include <ark/platform.h>
 
-/* COM1, the serial port QEMU prints to this terminal. The kernel has
+/* COM1, the serial port QEMU prints to this terminal. Arkos has
  * already set it up (speed, 8 bits per byte), so the app only sends bytes. */
 #define COM1 0x3F8
 #define COM1_LINE_STATUS (COM1 + 5)

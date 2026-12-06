@@ -7,9 +7,9 @@ A C89 web server library, split into a platform layer and an app.
   platform layer does: it owns `main`, memory, sockets and the event loop,
   loads the app at runtime, calls it once per tick, and carries out what the
   app asks for.
-- **Ark OS and the hypervisor** (`src/metal/`) run straight on the
-  hardware: Ark OS runs one app as a whole machine, and the hypervisor runs
-  many Ark OS machines on one computer. `src/metal/shared/` holds the parts
+- **Arkos and the hypervisor** (`src/metal/`) run straight on the
+  hardware: Arkos runs one app as a whole machine, and the hypervisor runs
+  many Arkos machines on one computer. `src/metal/shared/` holds the parts
   both use: the boot sector, serial port, exceptions, interrupts and timer.
 - **App** (everything else in `src/`, built as `ArkSDK/lib/libark.so`) is
   freestanding C89: no libc, no OS calls. It talks to the platform only through
@@ -38,7 +38,7 @@ writing one new platform layer that fills in those structs; the app stays the sa
 The build keeps the app free of libc: it compiles without the system headers
 and fails to link if the app calls any function it doesn't define itself.
 
-Where Ark is going (its own OS, a cloud, a language) and why is in
+Where Ark is going (Arkos, a hypervisor, a cloud, a language) and why is in
 [docs/decisions.md](docs/decisions.md).
 
 ## Build and run

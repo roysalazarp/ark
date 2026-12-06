@@ -34,7 +34,7 @@ idt_set_gate:
     add rdi, idt
     mov rax, rsi
     mov [rdi], ax
-    mov cx, cs                  ; The code segment we run in: the kernel's.
+    mov cx, cs                  ; The code segment we run in: the program's.
     mov [rdi + 2], cx
     mov [rdi + 4], dl
     mov byte [rdi + 5], INTERRUPT_GATE

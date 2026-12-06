@@ -30,7 +30,7 @@ extern idt_set_gate             ; In idt.asm.
 
 global exceptions_init
 
-KERNEL_CODE_SELECTOR equ gdt.code - gdt ; Selector = the entry's offset in the GDT.
+CODE_SELECTOR equ gdt.code - gdt ; Selector = the entry's offset in the GDT.
 TSS_SELECTOR         equ gdt.tss - gdt
 
 TSS_SIZE        equ 104         ; The 64-bit TSS is 104 bytes.
@@ -87,7 +87,7 @@ exceptions_init:
     ; The CPU keeps using the old code segment until cs is reloaded. A "far
     ; return" is the way to do that in 64-bit mode: it pops the address to
     ; jump to, then the new cs.
-    push KERNEL_CODE_SELECTOR
+    push CODE_SELECTOR
     lea rax, [rel .reloaded]
     push rax
     retfq
@@ -137,7 +137,7 @@ FRAME_RIP    equ 16
 FRAME_RSP    equ 40
 
 ; Print what happened, then stop. Prints, for example:
-;   ark os: CPU exception 14, page fault
+;   arkos: CPU exception 14, page fault
 ;     rip    0000000000010293
 ;     rsp    0000000000017FF8
 ;     error  0000000000000002
@@ -203,7 +203,7 @@ print_field_without_newline:
 
 section .rodata
 
-exception_message:      db "ark os: CPU exception ", 0
+exception_message:      db "arkos: CPU exception ", 0
 rip_label:              db "  rip    ", 0
 rsp_label:              db "  rsp    ", 0
 error_label:            db "  error  ", 0
@@ -265,7 +265,7 @@ exception_name_31: db "31, reserved", 0
 ; exceptions_init fills them in, then paging_init (in arkos/main.asm) makes
 ; these pages read-only. Otherwise a bug that lets someone write to memory
 ; could point an IDT entry, or the emergency stack, at code or data of
-; their own. kernel.ld gives this section whole pages of its own.
+; their own. program.ld gives this section whole pages of its own.
 ; The CPU itself writes to the GDT only to set an entry's "accessed" or
 ; "busy" flag when the entry is first used. Read-only, that write would
 ; fault, so every entry gets its flag before paging_init runs: the code

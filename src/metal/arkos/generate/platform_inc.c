@@ -1,19 +1,19 @@
 /*
  * Writes platform.inc: the structs from include/ark/platform.h as byte
- * offsets and sizes, so the assembly kernel can fill them in for the app.
+ * offsets and sizes, so Arkos can fill them in for the app.
  *
  * Assembly doesn't know C struct layouts, but the C compiler does. So
- * instead of typing the numbers by hand, build_os.sh compiles this file to
+ * instead of typing the numbers by hand, build_arkos.sh compiles this file to
  * assembly text (-S, nothing is run or linked) and keeps each line that
  * starts with "#>". Each LINE below puts one such line in that text, with
  * the number the compiler worked out, like
  *   #> ARK_APP_MEMORY_PERMANENT equ 8
- * build_os.sh drops the "#> " and saves the rest as debug/arkos/platform.inc,
+ * build_arkos.sh drops the "#> " and saves the rest as debug/arkos/platform.inc,
  * which main.asm includes. Change platform.h and the numbers follow.
  *
- * To give the kernel a new field, add a LINE here.
+ * To give Arkos a new field, add a LINE here.
  *
- * Nothing here ends up in the kernel.
+ * Nothing here ends up in Arkos.
  */
 
 #include <stddef.h>

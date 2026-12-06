@@ -2,17 +2,17 @@
 ;
 ; The BIOS copies it to address 0x7C00 and jumps to it, with the CPU in
 ; 16-bit "real mode". Its jobs:
-;   1. Load the kernel from the disk into memory at KERNEL_ADDRESS.
+;   1. Load the program from the disk into memory at PROGRAM_ADDRESS.
 ;   2. Ask the BIOS for the memory map: which RAM is free.
 ;   3. Set up page tables, which 64-bit mode requires.
 ;   4. Switch the CPU straight from 16-bit mode to 64-bit "long mode".
-;   5. Jump to the kernel.
+;   5. Jump to the program.
 ;
-; The build passes KERNEL_SECTORS: how many 512-byte sectors the kernel uses.
-; The kernel starts on the disk right after this sector.
+; The build passes PROGRAM_SECTORS: how many 512-byte sectors the program uses.
+; The program starts on the disk right after this sector.
 
-KERNEL_ADDRESS equ 0x10000      ; Where the kernel goes. Must match kernel.ld.
-KERNEL_SEGMENT equ KERNEL_ADDRESS >> 4
+PROGRAM_ADDRESS equ 0x10000      ; Where the program goes. Must match program.ld.
+PROGRAM_SEGMENT equ PROGRAM_ADDRESS >> 4
 SECTORS_PER_READ equ 64         ; 32 KiB per read. Some BIOSes can't do more.
 
 ; Page tables. Each one is a 4 KiB table of 512 entries, in free low memory.
@@ -20,7 +20,7 @@ PML4_ADDRESS equ 0x1000         ; Level 4: one entry, pointing to the PDPT.
 PDPT_ADDRESS equ 0x2000         ; Level 3: one entry, pointing to the PD.
 PD_ADDRESS   equ 0x3000         ; Level 2: 512 entries of 2 MiB = the first 1 GiB.
 
-; The memory map from the BIOS goes here, for the kernel to read.
+; The memory map from the BIOS goes here, for the program to read.
 ; Must match MEMORY_MAP_ADDRESS in arkos/main.asm. Layout:
 ;   0x4000: 2-byte count of entries
 ;   0x4008: the entries, 24 bytes each (start, length, type, extra flags)
@@ -34,7 +34,7 @@ PAGE_PRESENT  equ 1 << 0
 PAGE_WRITABLE equ 1 << 1
 PAGE_HUGE     equ 1 << 7        ; In the PD: the entry is a whole 2 MiB page.
 
-; This code runs at address 0x7C00. The linker sets that (see build_os.sh),
+; This code runs at address 0x7C00. The linker sets that (see build_arkos.sh),
 ; because we build an ELF file first so a debugger can show these lines.
 [bits 16]
 
@@ -52,12 +52,12 @@ start:
     ; The BIOS tells us which disk we booted from in dl. Keep it for reading.
     mov [boot_drive], dl
 
-; --- 1. Load the kernel ------------------------------------------------------
+; --- 1. Load the program ------------------------------------------------------
 
     ; Ask the BIOS (interrupt 0x13, function 0x42) to read sectors. It reads
     ; what the "disk address packet" (dap below) describes. We read in chunks,
     ; moving the destination segment forward after each one.
-    mov cx, KERNEL_SECTORS
+    mov cx, PROGRAM_SECTORS
 .read_chunk:
     mov ax, SECTORS_PER_READ
     cmp cx, ax
@@ -138,10 +138,10 @@ start:
     cli                         ; No interrupts: we have no handlers for them.
 
     ; Silence the old interrupt chip (the 8259 PIC). cli only makes the CPU
-    ; ignore interrupts; the chip still raises them. Once the kernel turns
+    ; ignore interrupts; the chip still raises them. Once the program turns
     ; interrupts on, the timer would fire at a slot where the CPU expects
     ; crash reports, and we'd crash. Masking every line (0xFF) on both chips
-    ; stops that. The kernel moves the timer to a free slot and turns it
+    ; stops that. The program moves the timer to a free slot and turns it
     ; back on (timer.asm).
     mov al, 0xFF
     out 0xA1, al                ; Second chip: mask all 8 lines.
@@ -185,7 +185,7 @@ disk_error:
     hlt
     jmp .halt
 
-; --- 5. Jump to the kernel ---------------------------------------------------
+; --- 5. Jump to the program ---------------------------------------------------
 
 [bits 64]
 long_mode:
@@ -198,8 +198,8 @@ long_mode:
     mov gs, ax
 
     mov rsp, 0x7C00             ; Same stack area as before.
-    mov rax, KERNEL_ADDRESS
-    call rax                    ; The kernel should never return...
+    mov rax, PROGRAM_ADDRESS
+    call rax                    ; The program should never return...
 .halt:
     hlt                         ; ...but stop here if it does.
     jmp .halt
@@ -217,7 +217,7 @@ dap:
     db 0
 .count:   dw 0                  ; Sectors to read.
 .offset:  dw 0                  ; Destination: segment:offset.
-.segment: dw KERNEL_SEGMENT
+.segment: dw PROGRAM_SEGMENT
 .lba:     dq 1                  ; First sector to read (0 is this one).
 
 ; The GDT (global descriptor table). 64-bit mode mostly ignores segments,

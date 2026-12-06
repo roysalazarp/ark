@@ -9,12 +9,12 @@
 #                                      inside ("nested virtualisation"):
 #                                      debug/hypervisor/ark-hypervisor.vmwarevm
 #
-# The guests are Ark OS kernels, built first with build_os.sh, plus a small
+# The guests are Arkos images, built first with build_arkos.sh, plus a small
 # intruder and a spinner (src/metal/hypervisor/test/). See
 # src/metal/hypervisor/guests.asm. Each image says how much memory and CPU
 # it wants (ARK_APP_RESOURCES in its app).
 #
-# Runs on Linux and macOS, with the same tools as build_os.sh.
+# Runs on Linux and macOS, with the same tools as build_arkos.sh.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -33,16 +33,16 @@ fi
 
 OUT="debug/hypervisor"
 SRC="src/metal/hypervisor"
-# What we share with Ark OS: boot sector, serial port, exceptions, IDT,
+# What we share with Arkos: boot sector, serial port, exceptions, IDT,
 # timer, linker script.
 SHARED="src/metal/shared"
 mkdir -p "$OUT"
 
 echo "Step 1: building the guests..."
-./build_os.sh test > /dev/null
-cp debug/arkos/kernel.bin "$OUT/guest_test.bin"
-./build_os.sh > /dev/null
-cp debug/arkos/kernel.bin "$OUT/guest_real.bin"
+./build_arkos.sh test > /dev/null
+cp debug/arkos/arkos.bin "$OUT/guest_test.bin"
+./build_arkos.sh > /dev/null
+cp debug/arkos/arkos.bin "$OUT/guest_real.bin"
 nasm -f bin "$SRC/test/intruder.asm" -o "$OUT/intruder.bin"
 nasm -f bin "$SRC/test/spinner.asm" -o "$OUT/spinner.bin"
 
@@ -64,31 +64,31 @@ done
 for source in "${SOURCES[@]}"; do
     object="$OUT/$(basename "${source%.asm}").o"
     # -I "$OUT/": the guest list's incbin finds the guests' images there.
-    # -I debug/arkos/: platform.inc, which build_os.sh generated in step 1.
+    # -I debug/arkos/: platform.inc, which build_arkos.sh generated in step 1.
     nasm -f elf64 -g -F dwarf -I "$SRC/" -I "$OUT/" -I debug/arkos/ "$source" -o "$object"
     OBJECTS+=("$object")
 done
 
 echo "Step 3: linking $OUT/hypervisor.elf..."
-"$LD" -m elf_x86_64 -T "$SHARED/kernel.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
+"$LD" -m elf_x86_64 -T "$SHARED/program.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
     "${OBJECTS[@]}" -o "$OUT/hypervisor.elf"
 "$OBJCOPY" -O binary "$OUT/hypervisor.elf" "$OUT/hypervisor.bin"
 
-# The same limits as Ark OS: the boot sector loads at most 896 sectors at
+# The same limits as Arkos: the boot sector loads at most 896 sectors at
 # 0x10000, and everything, the BSS included, must end below 0x80000.
 SECTORS=$(( ($(file_size "$OUT/hypervisor.bin") + 511) / 512 ))
 if ((SECTORS > 896)); then
     echo "ERROR: the hypervisor is $SECTORS sectors, the boot sector loads at most 896"
     exit 1
 fi
-END=$("$NM" "$OUT/hypervisor.elf" | awk '$3 == "kernel_bss_end" { print $1 }')
+END=$("$NM" "$OUT/hypervisor.elf" | awk '$3 == "program_bss_end" { print $1 }')
 if (( 16#$END > 0x80000 )); then
     echo "ERROR: the hypervisor ends at 0x$END, past 0x80000 where BIOS data starts"
     exit 1
 fi
 
 echo "Step 4: the boot sector and the disk image..."
-nasm -f elf64 -g -F dwarf -D KERNEL_SECTORS="$SECTORS" "$SHARED/boot.asm" -o "$OUT/boot.o"
+nasm -f elf64 -g -F dwarf -D PROGRAM_SECTORS="$SECTORS" "$SHARED/boot.asm" -o "$OUT/boot.o"
 "$LD" -m elf_x86_64 -Ttext=0x7C00 -e 0x7C00 -z noexecstack "$OUT/boot.o" -o "$OUT/boot.elf"
 "$OBJCOPY" -O binary -j .text "$OUT/boot.elf" "$OUT/boot.bin"
 cat "$OUT/boot.bin" "$OUT/hypervisor.bin" > "$OUT/ark-hypervisor.img"
@@ -147,7 +147,7 @@ BOCHSRC
         cat > "$VM/ark-hypervisor.vmx" <<'VMX'
 .encoding = "UTF-8"
 config.version = "8"
-virtualHW.version = "19"
+virtualHW.version = "21"
 displayName = "Ark hypervisor"
 guestOS = "other-64"
 firmware = "bios"
