@@ -24,7 +24,7 @@ extern serial_write
 extern serial_write_cstr
 extern serial_write_hex
 extern serial_newline
-extern stack_guard              ; In kernel.asm: the unmapped page below the stack.
+extern stack_guard              ; In main.asm: the unmapped page below the stack.
 
 extern idt_set_gate             ; In idt.asm.
 
@@ -48,7 +48,7 @@ EMERGENCY_STACK_SIZE equ 16 * 1024
 section .text
 
 ; exceptions_init(): load our GDT and TSS, and point IDT entries 0-31 at
-; the exception handlers. kernel.asm loads the IDT itself (idt_load).
+; the exception handlers. main.asm loads the IDT itself (idt_load).
 exceptions_init:
     push rbx                    ; Callers expect rbx kept; we use it below.
 
@@ -262,7 +262,7 @@ exception_name_30: db "30, security exception", 0
 exception_name_31: db "31, reserved", 0
 
 ; The GDT and TSS (the IDT is in idt.asm, in the same section).
-; exceptions_init fills them in, then paging_init (in kernel.asm) makes
+; exceptions_init fills them in, then paging_init (in arkos/main.asm) makes
 ; these pages read-only. Otherwise a bug that lets someone write to memory
 ; could point an IDT entry, or the emergency stack, at code or data of
 ; their own. kernel.ld gives this section whole pages of its own.

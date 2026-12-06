@@ -1,5 +1,5 @@
 ; The guests' images, built into the hypervisor for now. Each is a raw
-; kernel with an Ark image header (see src/metal/arkos/kernel.asm),
+; kernel with an Ark image header (see src/metal/arkos/main.asm),
 ; loaded at 0x10000 in its guest's memory, as boot.asm would load it.
 ; build_hypervisor.sh builds them into debug/hypervisor/ first.
 ;

@@ -27,7 +27,7 @@ extern platform_log             ; In serial.asm.
 extern serial_write
 extern serial_write_hex
 extern serial_newline
-extern host_stack_top           ; In hypervisor.asm.
+extern host_stack_top           ; In main.asm.
 extern handle_exit              ; In exits.asm.
 extern alloc_page               ; In memory.asm.
 extern alloc_large_page
@@ -265,7 +265,7 @@ read_msr:
 ; rcx = its memory size (whole 2 MiB pages, at most GUEST_MEMORY_LIMIT),
 ; r8 = its number, 1 and up) -> rax: 1, or 0 if memory ran out. Prepares a
 ; guest to run, as if boot.asm had just started its kernel. Its struct must
-; be zeros. The image must fit below GUEST_LOW_RAM_END (hypervisor.asm checks).
+; be zeros. The image must fit below GUEST_LOW_RAM_END (main.asm checks).
 guest_create:
     push rbx
     push r12

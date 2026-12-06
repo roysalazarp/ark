@@ -35,7 +35,7 @@ extern proc_controls
 extern current_guest
 extern timer_ticks              ; In timer.asm.
 extern timer_tsc_per_ms
-extern host_stack_top           ; In hypervisor.asm.
+extern host_stack_top           ; In main.asm.
 extern guests
 extern guest_count
 extern write_decimal

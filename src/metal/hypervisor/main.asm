@@ -51,7 +51,7 @@ extern guest_image_count
 extern kernel_bss_start         ; Set by kernel.ld.
 extern kernel_bss_end
 
-global kernel_start
+global start
 global stack_guard              ; For exceptions.asm.
 global host_stack_top
 global guests
@@ -62,7 +62,7 @@ STACK_SIZE equ 64 * 1024
 
 section .text.start progbits alloc exec nowrite align=16
 
-kernel_start:
+start:
     ; Zero the BSS and move to our stack, as Ark OS does.
     cld
     mov rdi, kernel_bss_start

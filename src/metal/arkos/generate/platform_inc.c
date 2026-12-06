@@ -9,7 +9,7 @@
  * the number the compiler worked out, like
  *   #> ARK_APP_MEMORY_PERMANENT equ 8
  * build_os.sh drops the "#> " and saves the rest as debug/arkos/platform.inc,
- * which kernel.asm includes. Change platform.h and the numbers follow.
+ * which main.asm includes. Change platform.h and the numbers follow.
  *
  * To give the kernel a new field, add a LINE here.
  *

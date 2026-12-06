@@ -26,7 +26,7 @@
 ;   common   setup: reset, features, the queues' addresses
 ;   notify   where to write to notify each queue
 ;   device   the card's own settings, like its MAC address
-; Those addresses are in the device window kernel.asm maps (3-4 GiB).
+; Those addresses are in the device window main.asm maps (3-4 GiB).
 ;
 ; The virtio 1.2 spec, section 2 (queues), 3.1 (setting up) and 4.1 (PCI),
 ; and 5.1 (network card), has all the details.
@@ -47,7 +47,7 @@ global virtio_net_mac
 VIRTIO_VENDOR     equ 0x1AF4
 VIRTIO_NET_DEVICE equ 0x1041    ; 0x1040 + 1: modern virtio, network card.
 
-; Must match kernel.asm.
+; Must match main.asm.
 DEVICE_WINDOW_START equ 0xC0000000
 DEVICE_WINDOW_END   equ 0x100000000
 

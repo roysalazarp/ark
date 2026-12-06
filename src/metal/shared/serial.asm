@@ -1,7 +1,7 @@
 ; The serial port (COM1): the simplest way to get text out of the machine.
 ; QEMU shows it in the terminal, and clouds show it in their "serial console".
 ;
-; All functions follow the System V calling convention (see kernel.asm),
+; All functions follow the System V calling convention (see arkos/main.asm),
 ; so C could call them too.
 
 [bits 64]

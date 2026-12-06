@@ -77,7 +77,7 @@ echo "Step 1: building the $APP app into $OUT/app.a..."
 #                        overflowed, they call __stack_chk_fail instead.
 #   -mstack-protector-guard=global
 #                        read that value from __stack_chk_guard (both are
-#                        in kernel.asm), not from thread-local storage,
+#                        in arkos/main.asm), not from thread-local storage,
 #                        which Ark OS doesn't have
 APP_FLAGS=(-std=c89 -Wall -Wextra -Wpedantic -g -O0 -Iinclude
            -ffreestanding -nostdinc -isystem "$($CC -print-file-name=include)"
@@ -121,7 +121,7 @@ echo "Step 3: linking the kernel and app.a into $OUT/kernel.elf..."
 # library the objects that define something still missing, such as
 # ark_app_update, and whatever those need in turn.
 # The linker script places the kernel at 0x10000, where boot.asm jumps.
-# It puts kernel_start (in .text.start) first, whatever the file order.
+# It puts start (in .text.start) first, whatever the file order.
 "$LD" -m elf_x86_64 -T "$SHARED/kernel.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
     "${KERNEL_OBJECTS[@]}" "$OUT/app.a" -o "$OUT/kernel.elf"
 

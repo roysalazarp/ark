@@ -25,7 +25,7 @@ extern current_guest            ; In vmx.asm.
 extern vmwrite_failed
 extern schedule                 ; In scheduler.asm.
 extern entry_tsc
-extern write_decimal            ; In hypervisor.asm.
+extern write_decimal            ; In main.asm.
 extern serial_write             ; In serial.asm.
 extern serial_write_hex
 extern serial_newline

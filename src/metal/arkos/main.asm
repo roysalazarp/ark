@@ -1,7 +1,7 @@
-; The Ark OS kernel, pure assembly version.
+; The Ark OS kernel: where it starts (start), and its update loop.
 ;
 ; The boot sector loads this at 0x10000, already in 64-bit mode, and calls
-; kernel_start. The app (app.c and the modules) is linked into the same file,
+; start. The app (app.c and the modules) is linked into the same file,
 ; so we call ark_app_update directly, like any C function.
 ;
 ; For now it:
@@ -101,8 +101,8 @@ extern kernel_ro_after_init_end
 ; kernel.ld puts .text.start first, at 0x10000, where the boot sector jumps.
 section .text.start progbits alloc exec nowrite align=16
 
-global kernel_start
-kernel_start:
+global start
+start:
     jmp short kernel_body       ; Over the header: it's data, not code.
 
 ; The image header, at a fixed place: 8 bytes into the image. The Ark
@@ -110,7 +110,7 @@ kernel_start:
 ; much memory and CPU the app asked for. The address of ark_app_resources
 ; is where it is once loaded at 0x10000; the hypervisor subtracts 0x10000
 ; to find it in the image. Must match src/metal/hypervisor/hypervisor.inc.
-    times 8 - ($ - kernel_start) db 0
+    times 8 - ($ - start) db 0
 image_header:
     db "ARKIMAGE"               ; Says: this is an Ark image with a header.
     dq ark_app_resources

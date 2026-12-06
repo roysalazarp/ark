@@ -5,7 +5,7 @@
 ;   39     the PIC's spurious interrupt, ignored (timer.asm)
 ;   the rest, other devices later, like the network card
 ; Each of those files points its own entries at its handlers with
-; idt_set_gate, then kernel.asm loads the table with idt_load. Entries
+; idt_set_gate, then main.asm loads the table with idt_load. Entries
 ; nobody sets stay 0, which means "not present": a signal for one of them
 ; is itself an exception.
 
@@ -50,7 +50,7 @@ idt_load:
     lidt [idt_pointer]
     ret
 
-; Made read-only by paging_init (in kernel.asm), like the GDT and TSS: see
+; Made read-only by paging_init (in arkos/main.asm), like the GDT and TSS: see
 ; the note above exceptions.asm's tables.
 section .ro_after_init progbits alloc noexec write align=16
 

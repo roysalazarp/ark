@@ -26,7 +26,7 @@ COM1 equ 0x3F8
 start:
     jmp short main              ; Over the header.
 
-; The Ark image header, as kernel.asm has it: 8 bytes in, "ARKIMAGE" and
+; The Ark image header, as Ark OS's main.asm has it: 8 bytes in, "ARKIMAGE" and
 ; the address of what we ask for (an ArkAppResources: permanent and
 ; transient memory in bytes, then the CPU percent).
     times 8 - ($ - start) db 0

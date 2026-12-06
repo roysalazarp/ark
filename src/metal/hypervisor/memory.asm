@@ -23,7 +23,7 @@
 extern platform_log             ; In serial.asm.
 extern serial_write
 extern serial_newline
-extern write_decimal            ; In hypervisor.asm.
+extern write_decimal            ; In main.asm.
 
 global memory_init
 global alloc_large_page

@@ -1,17 +1,17 @@
 /*
  * Linker script: says where each part of the kernel goes in memory.
  * The boot sector loads the kernel at 0x10000 and jumps to its first byte,
- * so kernel_start (in .text.start) must come first.
+ * so start (in .text.start) must come first.
  */
 
-ENTRY(kernel_start)
+ENTRY(start)
 
 SECTIONS
 {
     . = 0x10000;
 
     /* .text and .rodata each get whole 4 KiB pages to themselves, so
-     * kernel.asm can mark them read-only: page table permissions apply to
+     * main.asm can mark them read-only: page table permissions apply to
      * whole pages. */
     kernel_text_start = .;
     .text : {
