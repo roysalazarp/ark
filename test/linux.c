@@ -1,5 +1,7 @@
 /*
- * Linux platform layer.
+ * Linux platform layer, kept for testing: it runs the app on Linux, and it
+ * shows what a platform layer has to do. Ark's own platform is Ark OS
+ * (src/metal/arkos/).
  *
  * Owns main(), memory, sockets and the epoll loop. Loads the app
  * (libark.so) at runtime, calls it once per tick, and reloads it whenever

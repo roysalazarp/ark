@@ -7,7 +7,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-PLATFORM="linux"
 TARGET="${1:-all}"
 
 if [[ "$TARGET" == "release" ]]; then
@@ -29,16 +28,13 @@ CFLAGS=(-std=c89 -Wall -Wextra -Wpedantic -g "${OPTIMIZE[@]}" -Iinclude)
 APP_FLAGS=(-ffreestanding -nostdinc -isystem "$(gcc -print-file-name=include)"
            -fPIC -shared -nostdlib -Wl,--no-undefined)
 
-mapfile -t APP_SOURCES < <(find src -path src/platform -prune -o -type f -name '*.c' -print | sort)
-mapfile -t PLATFORM_SOURCES < <(find "src/platform/$PLATFORM" -type f -name '*.c' | sort)
+mapfile -t APP_SOURCES < <(find src -path src/metal -prune -o -type f -name '*.c' -print | sort)
+# The server: Linux, kept as a test platform, to run the app on a Linux
+# machine, and as a reference for what a platform layer has to do.
+PLATFORM_SOURCES=(test/linux.c)
 
 if ((${#APP_SOURCES[@]} == 0)); then
     echo "ERROR: No app .c files found in src/"
-    exit 1
-fi
-
-if ((${#PLATFORM_SOURCES[@]} == 0)); then
-    echo "ERROR: No .c files found in src/platform/$PLATFORM/"
     exit 1
 fi
 
@@ -69,7 +65,7 @@ for source in "${APP_SOURCES[@]}"; do
 done
 
 if [[ "$TARGET" != "app" ]]; then
-    echo "Building server ($PLATFORM)..."
+    echo "Building server (test/linux.c)..."
     gcc "${CFLAGS[@]}" "${PLATFORM_SOURCES[@]}" -ldl -o "$OUT_DIR/server"
 
     for source in "${PLATFORM_SOURCES[@]}"; do

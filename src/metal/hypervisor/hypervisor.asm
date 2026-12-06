@@ -15,7 +15,7 @@
 ;
 ; It boots like Ark OS: the same boot sector (boot.asm) loads it at 0x10000
 ; and jumps here in 64-bit mode. It reuses Ark OS's serial port, exception
-; handlers, IDT and timer (src/platform/arkos/).
+; handlers, IDT and timer (src/metal/shared/, shared with Ark OS).
 ;
 ; For now:
 ;   - the guests' images are built in (guests.asm), not loaded from a disk
@@ -29,7 +29,7 @@
 
 %include "hypervisor.inc"
 
-extern serial_init              ; In src/platform/arkos/.
+extern serial_init              ; In src/metal/shared/.
 extern serial_write
 extern serial_write_hex
 extern serial_newline

@@ -2,9 +2,15 @@
 
 A C89 web server library, split into a platform layer and an app.
 
-- **Platform layer** (`src/platform/<os>/`, built as `server`) owns `main`,
-  memory, sockets and the event loop. It loads the app at runtime, calls it once
-  per tick, and carries out what the app asks for.
+- **Platform layer**: what runs the app. `test/linux.c` (built as
+  `server`) is kept to run the app on Linux and as a reference for what a
+  platform layer does: it owns `main`, memory, sockets and the event loop,
+  loads the app at runtime, calls it once per tick, and carries out what the
+  app asks for.
+- **Ark OS and the hypervisor** (`src/metal/`) run straight on the
+  hardware: Ark OS runs one app as a whole machine, and the hypervisor runs
+  many Ark OS machines on one computer. `src/metal/shared/` holds the parts
+  both use: the boot sector, serial port, exceptions, interrupts and timer.
 - **App** (everything else in `src/`, built as `ArkSDK/lib/libark.so`) is
   freestanding C89: no libc, no OS calls. It talks to the platform only through
   the structs in `include/ark/platform.h`, and uses Ark's own modules

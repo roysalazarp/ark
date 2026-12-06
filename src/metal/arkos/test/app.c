@@ -12,7 +12,7 @@
  * every millisecond.
  *
  * Build and run it with:
- *   ./build_os.sh asm test run
+ *   ./build_os.sh test run
  */
 
 #include <ark/platform.h>

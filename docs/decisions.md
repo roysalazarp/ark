@@ -53,11 +53,11 @@ that wants something else can start and run the other cores itself.
 ## Build
 
 The app and the kernel are linked into one image. The kernel doesn't load
-the app at boot. `./build_os.sh asm` does it in three steps:
+the app at boot. `./build_os.sh` does it in three steps:
 
-1. Compile the app (every `.c` file in `src/` outside `src/platform/`) and
-   bundle it into a static library, `debug/arkos/app.a`. This is the program a
-   customer writes; it knows nothing about the kernel.
+1. Compile the app (every `.c` file in `src/` outside `src/metal/`) and
+   bundle it into a static library, `debug/arkos/app.a`. This is the
+   program a customer writes; it knows nothing about the kernel.
 2. Assemble the kernel.
 3. Link the kernel and `app.a` into `kernel.elf`.
 

@@ -27,7 +27,7 @@ GUEST_MEMORY_LIMIT   equ 1024 * MIB
 PERIOD_MS    equ 100
 CORE_PERCENT equ 100
 
-; The image header (see src/platform/arkos/kernel.asm): 8 bytes in, the
+; The image header (see src/metal/arkos/kernel.asm): 8 bytes in, the
 ; magic word, then the address of the app's ArkAppResources once loaded.
 IMAGE_MAGIC_OFFSET     equ 8
 IMAGE_RESOURCES_OFFSET equ 16

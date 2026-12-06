@@ -109,7 +109,7 @@ kernel_start:
 ; hypervisor reads it before it starts this kernel as a guest, to know how
 ; much memory and CPU the app asked for. The address of ark_app_resources
 ; is where it is once loaded at 0x10000; the hypervisor subtracts 0x10000
-; to find it in the image. Must match hypervisor/hypervisor.inc.
+; to find it in the image. Must match src/metal/hypervisor/hypervisor.inc.
     times 8 - ($ - kernel_start) db 0
 image_header:
     db "ARKIMAGE"               ; Says: this is an Ark image with a header.

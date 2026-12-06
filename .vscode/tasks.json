@@ -9,27 +9,11 @@
         },
         {
             // Builds Ark OS and starts QEMU paused, waiting for the debugger.
-            // It keeps running in the background; "Debug Ark OS" connects to it.
+            // It keeps running in the background; "Debug Ark OS" connects to
+            // it. Its build starts by generating platform.inc.
             "label": "arkos: start qemu for debugging",
             "type": "shell",
             "command": "${workspaceFolder}/build_os.sh debug",
-            "isBackground": true,
-            "problemMatcher": {
-                "pattern": { "regexp": "^__never_matches__$" },
-                "background": {
-                    "activeBegins": true,
-                    "beginsPattern": "^Building kernel",
-                    // VS Code starts the debugger once this line shows up.
-                    "endsPattern": "^QEMU is waiting for the debugger"
-                }
-            }
-        },
-        {
-            // Same as above, but with the pure assembly kernel (kernel.asm).
-            // Its build starts by generating platform.inc.
-            "label": "arkos: start qemu for debugging (asm)",
-            "type": "shell",
-            "command": "${workspaceFolder}/build_os.sh asm debug",
             "isBackground": true,
             "problemMatcher": {
                 "pattern": { "regexp": "^__never_matches__$" },
@@ -41,11 +25,11 @@
             }
         },
         {
-            // The assembly kernel with the test app (src/platform/arkos/test/app.c)
-            // instead of the real one.
-            "label": "arkos: start qemu for debugging (asm, test app)",
+            // The same with the test app (src/metal/arkos/test/app.c) instead of the
+            // real one.
+            "label": "arkos: start qemu for debugging (test app)",
             "type": "shell",
-            "command": "${workspaceFolder}/build_os.sh asm test debug",
+            "command": "${workspaceFolder}/build_os.sh test debug",
             "isBackground": true,
             "problemMatcher": {
                 "pattern": { "regexp": "^__never_matches__$" },

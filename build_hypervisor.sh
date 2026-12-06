@@ -10,8 +10,9 @@
 #                                      debug/hypervisor/ark-hypervisor.vmwarevm
 #
 # The guests are Ark OS kernels, built first with build_os.sh, plus a small
-# intruder and a spinner (hypervisor/test/). See hypervisor/guests.asm. Each
-# image says how much memory and CPU it wants (ARK_APP_RESOURCES in its app).
+# intruder and a spinner (src/metal/hypervisor/test/). See
+# src/metal/hypervisor/guests.asm. Each image says how much memory and CPU
+# it wants (ARK_APP_RESOURCES in its app).
 #
 # Runs on Linux and macOS, with the same tools as build_os.sh.
 set -euo pipefail
@@ -31,28 +32,30 @@ else
 fi
 
 OUT="debug/hypervisor"
-SRC="hypervisor"
-ARKOS="src/platform/arkos"      # The parts we reuse: boot sector, serial
-                                # port, exceptions, IDT, timer, linker script.
+SRC="src/metal/hypervisor"
+# What we share with Ark OS: boot sector, serial port, exceptions, IDT,
+# timer, linker script.
+SHARED="src/metal/shared"
 mkdir -p "$OUT"
 
 echo "Step 1: building the guests..."
-./build_os.sh asm test > /dev/null
+./build_os.sh test > /dev/null
 cp debug/arkos/kernel.bin "$OUT/guest_test.bin"
-./build_os.sh asm > /dev/null
+./build_os.sh > /dev/null
 cp debug/arkos/kernel.bin "$OUT/guest_real.bin"
 nasm -f bin "$SRC/test/intruder.asm" -o "$OUT/intruder.bin"
 nasm -f bin "$SRC/test/spinner.asm" -o "$OUT/spinner.bin"
 
 echo "Step 2: assembling the hypervisor..."
 OBJECTS=()
-for source in "$ARKOS/serial.asm" "$ARKOS/exceptions.asm" "$ARKOS/idt.asm" "$ARKOS/timer.asm"; do
-    object="$OUT/arkos_$(basename "${source%.asm}").o"
-    nasm -f elf64 -g -F dwarf -I "$ARKOS/" "$source" -o "$object"
+for source in "$SHARED"/*.asm; do
+    [[ "$(basename "$source")" == "boot.asm" ]] && continue
+    object="$OUT/shared_$(basename "${source%.asm}").o"
+    nasm -f elf64 -g -F dwarf -I "$SHARED/" "$source" -o "$object"
     OBJECTS+=("$object")
 done
-# GUESTS=file picks another list of guests than hypervisor/guests.asm, to
-# try other mixes; the images it names must already be in $OUT.
+# GUESTS=file picks another list of guests than $SRC/guests.asm, to try
+# other mixes; the images it names must already be in $OUT.
 GUESTS="${GUESTS:-$SRC/guests.asm}"
 SOURCES=("$GUESTS")
 for source in "$SRC"/*.asm; do
@@ -67,7 +70,7 @@ for source in "${SOURCES[@]}"; do
 done
 
 echo "Step 3: linking $OUT/hypervisor.elf..."
-"$LD" -m elf_x86_64 -T "$ARKOS/kernel.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
+"$LD" -m elf_x86_64 -T "$SHARED/kernel.ld" -z noexecstack --build-id=none --no-warn-rwx-segments \
     "${OBJECTS[@]}" -o "$OUT/hypervisor.elf"
 "$OBJCOPY" -O binary "$OUT/hypervisor.elf" "$OUT/hypervisor.bin"
 
@@ -85,7 +88,7 @@ if (( 16#$END > 0x80000 )); then
 fi
 
 echo "Step 4: the boot sector and the disk image..."
-nasm -f elf64 -g -F dwarf -D KERNEL_SECTORS="$SECTORS" "$ARKOS/boot.asm" -o "$OUT/boot.o"
+nasm -f elf64 -g -F dwarf -D KERNEL_SECTORS="$SECTORS" "$SHARED/boot.asm" -o "$OUT/boot.o"
 "$LD" -m elf_x86_64 -Ttext=0x7C00 -e 0x7C00 -z noexecstack "$OUT/boot.o" -o "$OUT/boot.elf"
 "$OBJCOPY" -O binary -j .text "$OUT/boot.elf" "$OUT/boot.bin"
 cat "$OUT/boot.bin" "$OUT/hypervisor.bin" > "$OUT/ark-hypervisor.img"
