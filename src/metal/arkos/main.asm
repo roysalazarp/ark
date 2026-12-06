@@ -115,7 +115,7 @@ image_header:
     db "ARKIMAGE"               ; Says: this is an Ark image with a header.
     dq ark_app_resources
 
-main:
+main: WAIT_FOR_DEBUGGER            ; Only when debugging: see debugger.inc.
 
 ; --- 1. BSS and stack ---------------------------------------------------------
 

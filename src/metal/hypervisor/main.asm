@@ -62,7 +62,7 @@ STACK_SIZE equ 64 * 1024
 
 section .text.start progbits alloc exec nowrite align=16
 
-start:
+start: WAIT_FOR_DEBUGGER           ; Only when debugging: see debugger.inc.
     ; Zero the BSS and move to our stack, as Arkos does.
     cld
     mov rdi, program_bss_start

@@ -8,6 +8,14 @@
 #                                      machine for it, with VT-x turned on
 #                                      inside ("nested virtualisation"):
 #                                      debug/hypervisor/ark-hypervisor.vmwarevm
+#        ./build_hypervisor.sh vmware debug
+#                                      the same, then start it without a
+#                                      window, waiting for GDB on port 8864,
+#                                      and show its serial port until it's
+#                                      turned off.
+#                                      Connect from VS Code ("Debug
+#                                      hypervisor (VMware, macOS)").
+#                                      Both use vmware_machine.sh.
 #
 # The guests are Arkos images, built first with build_arkos.sh, plus a small
 # intruder and a spinner (src/metal/hypervisor/test/). See
@@ -38,11 +46,20 @@ SRC="src/metal/hypervisor"
 SHARED="src/metal/shared"
 mkdir -p "$OUT"
 
+DEBUG_FLAGS=()
+if [[ "${1:-}" == "vmware" && "${2:-}" == "debug" ]]; then
+    # Wait at the program's first line for the debugger (debugger.inc).
+    DEBUG_FLAGS=(-D VMWARE_DEBUG)
+fi
+
 echo "Step 1: building the guests..."
-./build_arkos.sh test > /dev/null
-cp debug/arkos/arkos.bin "$OUT/guest_test.bin"
-./build_arkos.sh > /dev/null
-cp debug/arkos/arkos.bin "$OUT/guest_real.bin"
+# In a folder of our own, not debug/arkos/, so "Debug Arkos" can build
+# there at the same time.
+ARKOS="$OUT/arkos"
+ARKOS_OUT="$ARKOS" ./build_arkos.sh test > /dev/null
+cp "$ARKOS/arkos.bin" "$OUT/guest_test.bin"
+ARKOS_OUT="$ARKOS" ./build_arkos.sh > /dev/null
+cp "$ARKOS/arkos.bin" "$OUT/guest_real.bin"
 nasm -f bin "$SRC/test/intruder.asm" -o "$OUT/intruder.bin"
 nasm -f bin "$SRC/test/spinner.asm" -o "$OUT/spinner.bin"
 
@@ -51,7 +68,7 @@ OBJECTS=()
 for source in "$SHARED"/*.asm; do
     [[ "$(basename "$source")" == "boot.asm" ]] && continue
     object="$OUT/shared_$(basename "${source%.asm}").o"
-    nasm -f elf64 -g -F dwarf -I "$SHARED/" "$source" -o "$object"
+    nasm -f elf64 ${DEBUG_FLAGS[@]+"${DEBUG_FLAGS[@]}"} -g -F dwarf -I "$SHARED/" "$source" -o "$object"
     OBJECTS+=("$object")
 done
 # GUESTS=file picks another list of guests than $SRC/guests.asm, to try
@@ -64,8 +81,8 @@ done
 for source in "${SOURCES[@]}"; do
     object="$OUT/$(basename "${source%.asm}").o"
     # -I "$OUT/": the guest list's incbin finds the guests' images there.
-    # -I debug/arkos/: platform.inc, which build_arkos.sh generated in step 1.
-    nasm -f elf64 -g -F dwarf -I "$SRC/" -I "$OUT/" -I debug/arkos/ "$source" -o "$object"
+    # -I "$ARKOS/": platform.inc, which build_arkos.sh generated in step 1.
+    nasm -f elf64 ${DEBUG_FLAGS[@]+"${DEBUG_FLAGS[@]}"} -g -F dwarf -I "$SRC/" -I "$OUT/" -I "$ARKOS/" -I "$SHARED/" -P debugger.inc "$source" -o "$object"
     OBJECTS+=("$object")
 done
 
@@ -92,8 +109,6 @@ nasm -f elf64 -g -F dwarf -D PROGRAM_SECTORS="$SECTORS" "$SHARED/boot.asm" -o "$
 "$LD" -m elf_x86_64 -Ttext=0x7C00 -e 0x7C00 -z noexecstack "$OUT/boot.o" -o "$OUT/boot.elf"
 "$OBJCOPY" -O binary -j .text "$OUT/boot.elf" "$OUT/boot.bin"
 cat "$OUT/boot.bin" "$OUT/hypervisor.bin" > "$OUT/ark-hypervisor.img"
-# Padded to whole MiB: VMware wants disks of whole sectors, and likes MiB.
-truncate -s 1M "$OUT/ark-hypervisor.img"
 echo "Built $OUT/ark-hypervisor.img (hypervisor: $SECTORS sectors)"
 
 case "${1:-}" in
@@ -135,34 +150,8 @@ BOCHSRC
         exec bochs -q -f "$B/bochsrc" -rc "$B/debugger.rc"
         ;;
     vmware)
-        VM="$OUT/ark-hypervisor.vmwarevm"
-        rm -rf "$VM"
-        mkdir -p "$VM"
-        # A VMware disk (VMDK) with the same bytes, on an IDE controller, which
-        # the BIOS reads like any disk.
-        qemu-img convert -f raw -O vmdk -o adapter_type=ide "$OUT/ark-hypervisor.img" "$VM/ark-hypervisor.vmdk"
-        # The machine: BIOS, 2 GiB of memory, one core, and
-        #   vhv.enable  VT-x and EPT inside the machine, for our hypervisor
-        #   serial0     the serial port, written to serial.log in this folder
-        cat > "$VM/ark-hypervisor.vmx" <<'VMX'
-.encoding = "UTF-8"
-config.version = "8"
-virtualHW.version = "21"
-displayName = "Ark hypervisor"
-guestOS = "other-64"
-firmware = "bios"
-memsize = "2048"
-numvcpus = "1"
-vhv.enable = "TRUE"
-ide0:0.present = "TRUE"
-ide0:0.fileName = "ark-hypervisor.vmdk"
-serial0.present = "TRUE"
-serial0.fileType = "file"
-serial0.fileName = "serial.log"
-floppy0.present = "FALSE"
-VMX
-        echo "Made $VM"
-        echo "Open it in VMware Fusion, start it, then watch the serial port with:"
-        echo "  tail -f $VM/serial.log"
+        # 2 GiB: the guests' memory comes out of it.
+        exec ./vmware_machine.sh "$OUT/ark-hypervisor.img" "$OUT/ark-hypervisor.vmwarevm" \
+            "Ark hypervisor" 2048 ${2:+"$2"} 8864
         ;;
 esac

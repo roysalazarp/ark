@@ -2,90 +2,34 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Debug",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/debug/server",
-            "args": [],
-            "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/debug/",
-            "environment": [
-                {
-                    "name": "LD_LIBRARY_PATH",
-                    "value": "${workspaceFolder}/debug/ArkSDK/lib"
-                }
-            ],
-            "externalConsole": false,
-            "miDebuggerPath": "/usr/bin/gdb",
-            "MIMode": "gdb",
-            "setupCommands": [
-                {
-                    "description": "Enable pretty-printing for gdb",
-                    "text": "-enable-pretty-printing",
-                    "ignoreFailures": true
-                },
-                {
-                    "text": "-gdb-set startup-with-shell off",
-                    "ignoreFailures": true
-                }
-            ],
-            "preLaunchTask": "build",
-            "serverLaunchTimeout": 5000
-        },
-        {
-            // Debugs Arkos in QEMU. Runs until one of your breakpoints, in
-            // boot.asm or main.asm (to stop at the very start, put one on
-            // the first line of boot.asm). The serial output shows in the
-            // task's terminal.
-            // Tip: stepping over "int 0x..." (a BIOS call) gets lost inside the
-            // BIOS. Use "Run to Cursor" on the next line instead.
-            "name": "Debug Arkos",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/debug/arkos/arkos.elf",
-            "cwd": "${workspaceFolder}",
-            "MIMode": "gdb",
-            "miDebuggerPath": "/usr/bin/gdb",
-            "miDebuggerServerAddress": "localhost:1234",
-            "stopAtEntry": false,
-            "setupCommands": [
-                { "text": "set confirm off" },
-                {
-                    "description": "Also load boot.asm's debug info",
-                    "text": "add-symbol-file ${workspaceFolder}/debug/arkos/boot.elf"
-                },
-                {
-                    "description": "Arkos runs as 64-bit x86 code",
-                    "text": "set architecture i386:x86-64",
-                    "ignoreFailures": true
-                }
-            ],
-            "preLaunchTask": "arkos: start qemu for debugging",
-            "postDebugTask": "arkos: stop qemu"
-        },
-        {
-            // Same as "Debug Arkos", but for macOS, outside the dev container.
-            // Install the tools first:
+            // Debugs the boot sector (src/metal/shared/boot.asm) in QEMU, from
+            // the very first instruction. The VMware configs below can't:
+            // VMware's debugger only connects once the program runs. Only
+            // boot.asm's breakpoints stop here; it boots Arkos, but without
+            // Arkos's debug info. Install the tools first:
             //   brew install qemu nasm x86_64-elf-gcc x86_64-elf-binutils x86_64-elf-gdb
-            // build_arkos.sh uses the x86_64-elf-* cross tools on macOS. This gdb
-            // only connects to QEMU, so it doesn't need code signing.
-            "name": "Debug Arkos (macOS)",
+            // This gdb only connects to QEMU and VMware, so it doesn't need
+            // code signing (cancel VS Code's warning about that).
+            "name": "Debug boot sector (QEMU, macOS)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/debug/arkos/arkos.elf",
+            "program": "${workspaceFolder}/debug/arkos/boot.elf",
             "cwd": "${workspaceFolder}",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/local/bin/x86_64-elf-gdb",
             "miDebuggerServerAddress": "localhost:1234",
             "stopAtEntry": false,
+            "sourceFileMap": {
+                // Send gdb each breakpoint's whole path, as the debug info
+                // has it (src/...), not just the file name: Arkos and the
+                // hypervisor both have a main.asm, and each session would
+                // put the other's breakpoints in its own.
+                "src/": { "editorPath": "${workspaceFolder}/src/", "useForBreakpoints": true }
+            },
             "setupCommands": [
                 { "text": "set confirm off" },
                 {
-                    "description": "Also load boot.asm's debug info",
-                    "text": "add-symbol-file ${workspaceFolder}/debug/arkos/boot.elf"
-                },
-                {
-                    "description": "Arkos runs as 64-bit x86 code",
+                    "description": "The boot sector starts as 16-bit code, but gdb reads it fine as 64-bit",
                     "text": "set architecture i386:x86-64",
                     "ignoreFailures": true
                 }
@@ -94,58 +38,101 @@
             "postDebugTask": "arkos: stop qemu"
         },
         {
-            // "Debug Arkos" with the test app (src/metal/arkos/test/app.c)
-            // instead of the real one.
-            "name": "Debug Arkos (test app)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/debug/arkos/arkos.elf",
-            "cwd": "${workspaceFolder}",
-            "MIMode": "gdb",
-            "miDebuggerPath": "/usr/bin/gdb",
-            "miDebuggerServerAddress": "localhost:1234",
-            "stopAtEntry": false,
-            "setupCommands": [
-                { "text": "set confirm off" },
-                {
-                    "description": "Also load boot.asm's debug info",
-                    "text": "add-symbol-file ${workspaceFolder}/debug/arkos/boot.elf"
-                },
-                {
-                    "description": "Arkos runs as 64-bit x86 code",
-                    "text": "set architecture i386:x86-64",
-                    "ignoreFailures": true
-                }
-            ],
-            "preLaunchTask": "arkos: start qemu for debugging (test app)",
-            "postDebugTask": "arkos: stop qemu"
-        },
-        {
-            // "Debug Arkos (test app)" for macOS, with the x86_64-elf-gdb
-            // from Homebrew.
-            "name": "Debug Arkos (test app, macOS)",
+            // Debugs Arkos with the test app (src/metal/arkos/test/app.c) in
+            // VMware Fusion, like the hypervisor, but on port 8865. Stops
+            // from main.asm's first line on: Arkos waits there until this
+            // connects (src/metal/shared/debugger.inc). For the boot sector,
+            // use "Debug boot sector (QEMU, macOS)". At most 4 breakpoints
+            // at once (VMware uses the CPU's breakpoint registers).
+            "name": "Debug Arkos (VMware, macOS, app)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/debug/arkos/arkos.elf",
             "cwd": "${workspaceFolder}",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/local/bin/x86_64-elf-gdb",
-            "miDebuggerServerAddress": "localhost:1234",
+            "miDebuggerServerAddress": "localhost:8865",
             "stopAtEntry": false,
+            "sourceFileMap": {
+                // Send gdb each breakpoint's whole path, as the debug info
+                // has it (src/...), not just the file name: Arkos and the
+                // hypervisor both have a main.asm, and each session would
+                // put the other's breakpoints in its own.
+                "src/": { "editorPath": "${workspaceFolder}/src/", "useForBreakpoints": true }
+            },
             "setupCommands": [
                 { "text": "set confirm off" },
-                {
-                    "description": "Also load boot.asm's debug info",
-                    "text": "add-symbol-file ${workspaceFolder}/debug/arkos/boot.elf"
-                },
                 {
                     "description": "Arkos runs as 64-bit x86 code",
                     "text": "set architecture i386:x86-64",
                     "ignoreFailures": true
                 }
             ],
-            "preLaunchTask": "arkos: start qemu for debugging (test app)",
-            "postDebugTask": "arkos: stop qemu"
+            "postRemoteConnectCommands": [
+                {
+                    "description": "Let the program go on (see debugger.inc)",
+                    "text": "set {unsigned char}&debugger_attached = 1"
+                }
+            ],
+            "preLaunchTask": "arkos: start vmware for debugging (test app)",
+            "postDebugTask": "arkos: stop vmware"
+        },
+        {
+            // Debugs the hypervisor in VMware Fusion, which gives it VT-x
+            // (QEMU on a Mac can't). Stops from main.asm's first line on: the
+            // hypervisor waits there until this connects
+            // (src/metal/shared/debugger.inc). At most 4 breakpoints at once
+            // (VMware uses the CPU's breakpoint registers).
+            // The guests' Arkos and apps can't be stopped this way: their
+            // code sits at the same addresses as the hypervisor's. Debug
+            // Arkos on its own, or both at once with "Debug hypervisor and
+            // Arkos (macOS)" below.
+            "name": "Debug hypervisor (VMware, macOS)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/debug/hypervisor/hypervisor.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/local/bin/x86_64-elf-gdb",
+            "miDebuggerServerAddress": "localhost:8864",
+            "stopAtEntry": false,
+            "sourceFileMap": {
+                // Send gdb each breakpoint's whole path, as the debug info
+                // has it (src/...), not just the file name: Arkos and the
+                // hypervisor both have a main.asm, and each session would
+                // put the other's breakpoints in its own.
+                "src/": { "editorPath": "${workspaceFolder}/src/", "useForBreakpoints": true }
+            },
+            "setupCommands": [
+                { "text": "set confirm off" },
+                {
+                    "description": "The hypervisor runs as 64-bit x86 code",
+                    "text": "set architecture i386:x86-64",
+                    "ignoreFailures": true
+                }
+            ],
+            "postRemoteConnectCommands": [
+                {
+                    "description": "Let the program go on (see debugger.inc)",
+                    "text": "set {unsigned char}&debugger_attached = 1"
+                }
+            ],
+            "preLaunchTask": "hypervisor: start vmware for debugging",
+            "postDebugTask": "hypervisor: stop vmware"
+        }
+    ],
+    "compounds": [
+        {
+            // One button for both: the hypervisor and Arkos with the test
+            // app, each in its own VMware machine and debugging session.
+            // Stopping one stops both. For the boot sector, use "Debug boot
+            // sector (QEMU, macOS)".
+            "name": "Debug hypervisor and Arkos (macOS)",
+            "configurations": [
+                "Debug hypervisor (VMware, macOS)",
+                "Debug Arkos (VMware, macOS, app)"
+            ],
+            "stopAll": true
         }
     ]
 }

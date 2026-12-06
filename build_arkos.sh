@@ -2,9 +2,20 @@
 # Usage: ./build_arkos.sh        build the Arkos disk image into debug/arkos/
 #        ./build_arkos.sh run    build it, then boot it in QEMU (quit: Ctrl-A then X)
 #        ./build_arkos.sh debug  build it, then start QEMU paused, waiting for GDB
-#                             on port 1234. Connect from VS Code ("Debug Arkos")
-#                             or from a terminal:
+#                             on port 1234. Connect from VS Code ("Debug boot
+#                             sector (QEMU, macOS)") or from a terminal:
 #                               gdb debug/arkos/arkos.elf -ex "target remote :1234"
+#        ./build_arkos.sh vmware
+#                             build it, then make a VMware Fusion machine for
+#                             it: debug/arkos/arkos.vmwarevm (macOS)
+#        ./build_arkos.sh vmware debug
+#                             the same, then start it without a window,
+#                             waiting for GDB on port 8865 (VS Code:
+#                             "Debug Arkos (VMware, macOS, app)"). Arkos
+#                             waits at its first line for the debugger
+#                             (src/metal/shared/debugger.inc). The boot
+#                             sector runs before: debug that in QEMU
+#                             ("Debug boot sector (QEMU, macOS)").
 #
 # Put "test" first to link the small test app (src/metal/arkos/test/app.c)
 # instead of the real one (everything in src/ outside src/metal/). It
@@ -34,7 +45,9 @@ else
     file_size() { stat -c %s "$1"; }
 fi
 
-OUT="debug/arkos"
+# ARKOS_OUT=folder builds somewhere else (build_hypervisor.sh does, so a
+# debugging session can use debug/arkos/ at the same time).
+OUT="${ARKOS_OUT:-debug/arkos}"
 mkdir -p "$OUT"
 
 # Arkos is in src/metal/arkos/. The boot sector and linker script are
@@ -47,6 +60,12 @@ APP="real"
 if [[ "${1:-}" == "test" ]]; then
     APP="test"
     shift
+fi
+
+DEBUG_FLAGS=()
+if [[ "${1:-}" == "vmware" && "${2:-}" == "debug" ]]; then
+    # Wait at the program's first line for the debugger (debugger.inc).
+    DEBUG_FLAGS=(-D VMWARE_DEBUG)
 fi
 
 echo "Generating $OUT/platform.inc from platform.h..."
@@ -112,7 +131,7 @@ PROGRAM_OBJECTS=()
 for source in "$SRC"/*.asm "$SHARED"/*.asm; do
     [[ "$(basename "$source")" == "boot.asm" ]] && continue
     object="$OUT/$(basename "${source%.asm}").o"
-    nasm -f elf64 -g -F dwarf -I "$SRC/" -I "$OUT/" "$source" -o "$object"
+    nasm -f elf64 ${DEBUG_FLAGS[@]+"${DEBUG_FLAGS[@]}"} -g -F dwarf -I "$SRC/" -I "$OUT/" -I "$SHARED/" -P debugger.inc "$source" -o "$object"
     PROGRAM_OBJECTS+=("$object")
 done
 
@@ -177,5 +196,10 @@ case "${1:-}" in
         # VS Code waits for this exact line before it connects.
         echo "QEMU is waiting for the debugger on port 1234"
         exec "${QEMU[@]}" -s -S
+        ;;
+    vmware)
+        # A second debugging port (the hypervisor's is 8864), so both can
+        # be debugged at once.
+        exec ./vmware_machine.sh "$OUT/ark.img" "$OUT/arkos.vmwarevm" "Arkos" 256 ${2:+"$2"} 8865
         ;;
 esac

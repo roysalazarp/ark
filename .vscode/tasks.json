@@ -2,34 +2,13 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "build",
-            "type": "shell",
-            "command": "${workspaceFolder}/build.sh",
-            "group": "build"
-        },
-        {
             // Builds Arkos and starts QEMU paused, waiting for the debugger.
-            // It keeps running in the background; "Debug Arkos" connects to
-            // it. Its build starts by generating platform.inc.
+            // It keeps running in the background; "Debug boot sector (QEMU,
+            // macOS)" connects to it. Its build starts by generating
+            // platform.inc.
             "label": "arkos: start qemu for debugging",
             "type": "shell",
             "command": "${workspaceFolder}/build_arkos.sh debug",
-            "isBackground": true,
-            "problemMatcher": {
-                "pattern": { "regexp": "^__never_matches__$" },
-                "background": {
-                    "activeBegins": true,
-                    "beginsPattern": "^Generating",
-                    "endsPattern": "^QEMU is waiting for the debugger"
-                }
-            }
-        },
-        {
-            // The same with the test app (src/metal/arkos/test/app.c) instead of the
-            // real one.
-            "label": "arkos: start qemu for debugging (test app)",
-            "type": "shell",
-            "command": "${workspaceFolder}/build_arkos.sh test debug",
             "isBackground": true,
             "problemMatcher": {
                 "pattern": { "regexp": "^__never_matches__$" },
@@ -46,6 +25,55 @@
             "label": "arkos: stop qemu",
             "type": "shell",
             "command": "pkill -f 'qemu-system-x86_6[4].*-s -S' || true",
+            "presentation": { "reveal": "never" }
+        },
+        {
+            // Builds the hypervisor and starts it in VMware Fusion, without
+            // a window. It waits in its boot sector until the debugger
+            // connects ("Debug hypervisor (VMware, macOS)"). The task keeps
+            // running, showing the serial port, until the machine is off.
+            "label": "hypervisor: start vmware for debugging",
+            "type": "shell",
+            "command": "${workspaceFolder}/build_hypervisor.sh vmware debug",
+            "isBackground": true,
+            "problemMatcher": {
+                "pattern": { "regexp": "^__never_matches__$" },
+                "background": {
+                    "activeBegins": true,
+                    "beginsPattern": "^Step 1",
+                    "endsPattern": "^VMware is waiting for the debugger"
+                }
+            }
+        },
+        {
+            // Turns the VMware machine off when the debugging session ends.
+            "label": "hypervisor: stop vmware",
+            "type": "shell",
+            "command": "'/Applications/VMware Fusion.app/Contents/Library/vmrun' -T fusion stop '${workspaceFolder}/debug/hypervisor/ark-hypervisor.vmwarevm/machine.vmx' hard || pkill -f 'vmware-vmx.*ark-hypervisor.vmwarevm/machine.vmx' || true",
+            "presentation": { "reveal": "never" }
+        },
+        {
+            // Builds Arkos with the test app and starts it in VMware Fusion,
+            // without a window, like the hypervisor's task above but on
+            // port 8865 ("Debug Arkos (VMware, macOS, app)").
+            "label": "arkos: start vmware for debugging (test app)",
+            "type": "shell",
+            "command": "${workspaceFolder}/build_arkos.sh test vmware debug",
+            "isBackground": true,
+            "problemMatcher": {
+                "pattern": { "regexp": "^__never_matches__$" },
+                "background": {
+                    "activeBegins": true,
+                    "beginsPattern": "^Generating",
+                    "endsPattern": "^VMware is waiting for the debugger"
+                }
+            }
+        },
+        {
+            // Turns Arkos's VMware machine off when the debugging session ends.
+            "label": "arkos: stop vmware",
+            "type": "shell",
+            "command": "'/Applications/VMware Fusion.app/Contents/Library/vmrun' -T fusion stop '${workspaceFolder}/debug/arkos/arkos.vmwarevm/machine.vmx' hard || pkill -f 'vmware-vmx.*arkos.vmwarevm/machine.vmx' || true",
             "presentation": { "reveal": "never" }
         }
     ]
